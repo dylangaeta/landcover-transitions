@@ -3,261 +3,474 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Land cover transitions, ABoVE 1984-2014</title>
+<title>Land cover transitions explorer</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@10.2.1/ol.css">
 <script src="https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/ol@10.2.1/dist/ol.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/proj4@2.12.1/dist/proj4.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js"></script>
 <style>
-  body { margin: 0; font: 14px/1.4 system-ui, -apple-system, sans-serif; color: #222; }
-  header { padding: 8px 14px; border-bottom: 1px solid #ddd; }
-  header h1 { font-size: 17px; margin: 0; }
-  header p { margin: 2px 0 0; color: #555; font-size: 12.5px; }
-  main { display: grid; grid-template-columns: 58% 42%; height: calc(100vh - 58px); }
-  #map { position: relative; }
-  #controls { position: absolute; top: 8px; right: 8px; z-index: 5; background: rgba(255,255,255,.93);
-              padding: 8px 10px; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.25); font-size: 12.5px; }
-  #controls label { display: block; margin: 2px 0; }
-  #legend { position: absolute; bottom: 8px; left: 8px; z-index: 5; background: rgba(255,255,255,.93);
-            padding: 6px 9px; border-radius: 6px; font-size: 12px; max-width: 320px; }
-  #legend .sw { display: inline-block; width: 12px; height: 12px; margin-right: 5px; vertical-align: -2px; }
-  #pixel { position: absolute; top: 8px; left: 48px; z-index: 5; background: rgba(255,255,255,.93);
-           padding: 5px 8px; border-radius: 6px; font-size: 12.5px; display: none; }
-  aside { overflow-y: auto; border-left: 1px solid #ddd; padding: 0 14px 20px; }
-  .tabs { position: sticky; top: 0; background: #fff; padding: 8px 0; border-bottom: 1px solid #eee; z-index: 2; }
-  .tabs button { border: 1px solid #ccc; background: #f7f7f7; padding: 4px 10px; border-radius: 4px; cursor: pointer; }
-  .tabs button.on { background: #1f6fb4; color: #fff; border-color: #1f6fb4; }
-  h2 { font-size: 15px; margin: 14px 0 4px; }
-  .note { color: #555; font-size: 12.5px; }
-  table { border-collapse: collapse; font-size: 12.5px; width: 100%; }
-  td, th { border-bottom: 1px solid #eee; padding: 3px 5px; text-align: left; }
-  td.n, th.n { text-align: right; }
-  select { max-width: 100%; }
+  :root { --ink: #191919; --ink2: #666666; --grid: #e7e7e7; --surface: #ffffff; --plane: #f9f9f9;
+          --focus: #191919; --muted: #c9c9c9; --accent: #257de0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--plane); }
+  header { padding: 10px 16px 6px; background: var(--surface); border-bottom: 1px solid var(--grid); }
+  header h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  header p { margin: 2px 0 0; color: var(--ink2); font-size: 12.5px; }
+  #bar { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; padding: 8px 16px; background: var(--surface);
+         border-bottom: 1px solid var(--grid); font-size: 13px; }
+  #bar label { color: var(--ink2); margin-right: 4px; }
+  #bar select, #bar button { font: inherit; padding: 3px 6px; border: 1px solid #c2c2c2; border-radius: 5px; background: #fff; }
+  #bar button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  #regionnote { color: var(--ink2); }
+  main { display: grid; grid-template-columns: minmax(0, 55%) minmax(0, 45%); height: calc(100vh - 104px); }
+  #map { position: relative; background: #eef2f5; }
+  .float { position: absolute; z-index: 5; background: rgba(255,255,255,.95); border-radius: 6px;
+           box-shadow: 0 1px 4px rgba(0,0,0,.18); font-size: 12.5px; }
+  #legend { left: 8px; bottom: 8px; padding: 7px 10px; max-height: 45%; overflow-y: auto; min-width: 180px; }
+  #legend .sw, .sw { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-right: 6px; vertical-align: -1px;
+                     box-shadow: inset 0 0 0 1px rgba(11,11,11,.12); }
+  #pixel { left: 48px; top: 8px; padding: 5px 9px; display: none; }
+  #mapopts { right: 8px; top: 8px; padding: 7px 10px; }
+  #mapopts label { display: block; }
+  aside { overflow-y: auto; padding: 4px 18px 30px; background: var(--surface); border-left: 1px solid var(--grid); }
+  h2 { font-size: 14.5px; margin: 18px 0 2px; font-weight: 600; }
+  .note { color: var(--ink2); font-size: 12.5px; margin: 2px 0 6px; }
+  table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  td, th { padding: 3px 5px; border-bottom: 1px solid var(--grid); text-align: left; font-weight: normal; }
+  th { color: var(--ink2); }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.off td { color: #9c9c9c; }
+  .btns button { font: inherit; font-size: 12px; padding: 1px 7px; border: 1px solid #c2c2c2; border-radius: 4px; background: #fff; margin-right: 4px; }
 </style>
 </head>
 <body>
 <header>
-  <h1>Pixel-level land cover transitions, Alaska and NW Canada, 1984-2014</h1>
+  <h1>Land cover transitions on the SiB4 grid</h1>
   <p id="source"></p>
 </header>
+<div id="bar">
+  <span><label for="ds">Dataset</label><select id="ds"></select></span>
+  <span><label for="y0">Period</label><select id="y0"></select> to <select id="y1"></select></span>
+  <span><label for="mode">Map</label><select id="mode">
+    <option value="trans">transitions, start to end</option>
+    <option value="start">class at start</option>
+    <option value="end">class at end</option>
+    <option value="ptype">path type, full record</option>
+    <option value="pyear">year of first change, full record</option>
+  </select></span>
+  <span><label>Region</label><button id="rwhole" class="on">whole dataset</button>
+    <button id="rbox">draw a box</button><button id="rcell">click cells</button></span>
+  <span id="regionnote"></span>
+</div>
 <main>
   <div id="map">
-    <div id="controls">
-      <b>Pixels (every other 30 m pixel)</b>
-      <label><input type="radio" name="mode" value="type" checked> path type</label>
-      <label><input type="radio" name="mode" value="year"> year of first change</label>
-      <label><input type="checkbox" id="stable"> show stable pixels</label>
-      <b>SiB4 0.5° cells</b>
-      <label><input type="checkbox" id="cells" checked> outline (click a cell)</label>
+    <div id="pixel" class="float"></div>
+    <div id="mapopts" class="float">
+      <label><input type="checkbox" id="showstay"> show unchanged pixels</label>
+      <label><input type="checkbox" id="grid" checked> SiB4 0.5° cells</label>
     </div>
-    <div id="pixel"></div>
-    <div id="legend"></div>
+    <div id="legend" class="float"></div>
   </div>
   <aside>
-    <div class="tabs">
-      <button data-tab="overview" class="on">Whole domain</button>
-      <button data-tab="cell">Selected cell</button>
-    </div>
-    <section id="overview">
-      <h2>Where pixels went</h2>
-      <p class="note">Each 30 m pixel's 31 annual classes are collapsed into its path, the sequence of
-        classes it passed through. Flows below follow changed pixels from their 1984 class, to the class
-        of their first change, to their 2014 class. Width is area.</p>
-      <div id="sankey"></div>
-      <h2>After the first change: back to A, still B, or on to C?</h2>
+    <h2>Transitions in focus</h2>
+    <p class="note">The largest class changes in the region and period. Checked transitions keep their
+      color (the class they change into) on the map and in the charts; unchecked ones turn gray.</p>
+    <div class="btns"><button id="all">check all</button><button id="none">uncheck all</button></div>
+    <table id="trans"></table>
+    <h2>Net change by class</h2>
+    <p class="note" id="netnote"></p>
+    <div id="net"></div>
+    <h2>Where the changed area went</h2>
+    <p class="note">Changed area only, start class (left) to end class (right). Hover a class to follow its
+      area in its own color.</p>
+    <div id="sankey"></div>
+    <h2>Class area through time</h2>
+    <p class="note" id="timenote"></p>
+    <div id="time"></div>
+    <div id="pathsec">
+      <h2>Pathways over the full record</h2>
+      <p class="note" id="pathnote"></p>
+      <div id="pathways"></div>
+      <h2>After the first change: back, staying, or moving on</h2>
+      <p class="note">Whole dataset. Share of pixels whose first change was A to B, by years since that change.</p>
       <select id="pair"></select>
       <div id="fate"></div>
-      <h2>Area changing each year</h2>
-      <div id="yearly"></div>
-      <h2>Most common paths</h2>
-      <table id="paths"></table>
-    </section>
-    <section id="cell" style="display:none">
-      <p class="note" id="cellnote">Click a SiB4 cell on the map.</p>
-      <div id="celldetail"></div>
-    </section>
+    </div>
   </aside>
 </main>
 <script>
-const TYPE_COLORS = {"stable": "#d9d9d9", "one change": "#e6862e", "returned to first class": "#2b83ba",
-                     "moved on": "#8e44ad"};
-const CLASS_COLORS = ["#bdbdbd", "#1b5e20", "#66bb6a", "#9ccc65", "#2e7d32", "#a1887f", "#ffb74d",
-  "#e0c068", "#fff176", "#d4e157", "#cfd8dc", "#26a69a", "#795548", "#4fc3f7", "#9e9e9e", "#1565c0"];
-let S, CELLS, map, cogLayers = [], cellLayer, selected = null;
-const viridis = t => {  // 0..1 -> color, matplotlib viridis endpoints and midpoints
-  const c = [[68,1,84],[59,82,139],[33,145,140],[94,201,98],[253,231,37]];
-  const x = t * 4, i = Math.min(3, Math.floor(x)), f = x - i;
-  return `rgb(${c[i].map((v, k) => Math.round(v + f * (c[i + 1][k] - v))).join(",")})`;
-};
-const label = code => S.classes.find(c => c.code === code).label;
-const color = code => CLASS_COLORS[S.classes.findIndex(c => c.code === code)];
+const GRAY = "#c9c9c9", STAY = "#ececec";
+const TYPE_COLORS = ["rgba(0,0,0,0)", "#d9d9d9", "#f47230", "#257de0", "#6a4ce2"];
+const TYPE_NAMES = ["", "stable", "one change", "returned to first class", "moved on"];
+const seqBlue = ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"];
+let M, CELL_DATA = {}, FLOWS = null, map, view, rasterLayer, cellLayer, cellSource, dragBox;
+let region = null;             // null = whole dataset, else Set of cell indices
+let regionMode = "whole", focus = new Map(), topTrans = [];
+const $ = id => document.getElementById(id);
+const fmt = v => v >= 1e6 ? (v / 1e6).toFixed(2) + " M" : v >= 1000 ? (v / 1000).toFixed(1) + "k" : v >= 10 ? v.toFixed(0) : v.toFixed(1);
+const cls = i => M.classes[i];
+const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+const ramp = (stops, t) => { const x = t * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(x)), f = x - i;
+  const a = parseInt(stops[i].slice(1), 16), b = parseInt(stops[i + 1].slice(1), 16);
+  const ch = s => Math.round(((a >> s) & 255) + f * (((b >> s) & 255) - ((a >> s) & 255)));
+  return `rgb(${ch(16)},${ch(8)},${ch(0)})`; };
 
-function palette(mode, showStable) {
-  const p = ["rgba(0,0,0,0)", showStable ? TYPE_COLORS["stable"] : "rgba(0,0,0,0)"];
-  const types = ["one change", "returned to first class", "moved on"];
-  for (let t = 0; t < 3; t++) for (let y = 0; y < 30; y++)
-    p.push(mode === "type" ? TYPE_COLORS[types[t]] : viridis(y / 29));
-  return p;
+// ---------------------------------------------------------------- data
+async function getJSON(url) {  // per-cell files are stored gzipped
+  const r = await fetch(url);
+  if (!url.endsWith(".gz")) return r.json();
+  return new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).json();
 }
-function setStyles() {
-  const mode = document.querySelector("input[name=mode]:checked").value;
-  const style = {color: ["palette", ["band", 1], palette(mode, document.getElementById("stable").checked)]};
-  cogLayers.forEach(l => l.setStyle(style));
-  const lg = document.getElementById("legend");
-  if (mode === "type") {
-    lg.innerHTML = Object.entries(TYPE_COLORS).map(([k, v]) =>
-      `<div><span class="sw" style="background:${v}"></span>${k}</div>`).join("");
-  } else {
-    lg.innerHTML = `<div>year of first change</div><div style="height:10px;background:linear-gradient(to right,` +
-      [0, .25, .5, .75, 1].map(viridis).join(",") + `)"></div><div>${S.first_year + 1}` +
-      `<span style="float:right">${S.last_year}</span></div>`;
-  }
-}
-function decode(code) {
-  if (!code) return "no data";
-  if (code === 1) return "stable 1984-2014";
-  const t = Math.floor((code - 2) / 30), y = S.first_year + 1 + (code - 2) % 30;
-  return `${["one change", "returned to first class", "moved on"][t]}, first change ${y}`;
+async function loadDataset(id) {
+  M = await getJSON(`data/${id}/meta.json`);
+  CELL_DATA = {};
+  FLOWS = M.flows_file ? await getJSON(M.flows_file) : null;
+  $("source").textContent = `${M.title} (doi:${M.doi}). Map layers sample the 30 m pixels every ` +
+    `${M.layer_res_m} m; all numbers use every 30 m pixel.`;
+  const ky = M.key_years;
+  $("y0").innerHTML = ky.slice(0, -1).map(y => `<option>${y}</option>`).join("");
+  $("y1").innerHTML = ky.slice(1).map(y => `<option>${y}</option>`).join("");
+  $("y0").value = ky[0]; $("y1").value = ky[ky.length - 1];
+  for (const o of $("mode").options) if (o.value === "ptype" || o.value === "pyear") o.disabled = !M.pathtype_layer;
+  if (!M.pathtype_layer && ($("mode").value === "ptype" || $("mode").value === "pyear")) $("mode").value = "trans";
+  $("pathsec").style.display = FLOWS ? "" : "none";
+  setupMap();
+  region = null; setRegionMode("whole");
+  focus = new Map();
+  await update();
 }
 
-async function init() {
-  S = await (await fetch("data/summary.json")).json();
-  document.getElementById("source").textContent =
-    `${S.title}, doi:${S.doi}, aggregated against the SiB4 0.5° grid.`;
-  proj4.defs("ABOVE", S.crs_proj4);
-  ol.proj.proj4.register(proj4);
-  // Raster reprojection (the OSM base map) needs a projection extent.
-  ol.proj.get("ABOVE").setExtent([-6e6, -1e6, 4e6, 8e6]);
-  const view = new ol.View({projection: "ABOVE", center: ol.proj.fromLonLat([-140, 63], "ABOVE"), zoom: 4});
-  map = new ol.Map({target: "map", view, layers: [new ol.layer.Tile({source: new ol.source.OSM(), opacity: 0.6})]});
-  for (const c of S.cogs) {
-    const layer = new ol.layer.WebGLTile({
-      source: new ol.source.GeoTIFF({sources: [{url: c.url}], normalize: false, interpolate: false,
-                                     projection: "ABOVE"})});
-    cogLayers.push(layer);
-    map.addLayer(layer);
-  }
-  setStyles();
-  document.querySelectorAll("input[name=mode], #stable").forEach(e => e.addEventListener("change", setStyles));
+function period() {
+  const s = +$("y0").value, e = +$("y1").value;
+  return M.periods.find(p => p.start === s && p.end === e);
+}
+async function cellPeriod(p) {
+  if (!CELL_DATA[p.file]) CELL_DATA[p.file] = await getJSON(p.file);
+  return CELL_DATA[p.file];
+}
+async function regionMatrix(p) {
+  if (!region) return p.matrix;
+  const K = M.classes.length, m = Array.from({length: K}, () => new Array(K).fill(0));
+  const per = await cellPeriod(p);
+  for (const c of region) for (const [a, b, v] of per[c]) m[a][b] += v;
+  return m;
+}
 
-  const gj = await (await fetch("data/cells.geojson")).json();
-  cellLayer = new ol.layer.Vector({
-    source: new ol.source.Vector({features: new ol.format.GeoJSON().readFeatures(gj, {featureProjection: "ABOVE"})}),
-    // A near-transparent fill makes the whole cell clickable, not only its outline.
-    style: f => new ol.style.Style({fill: new ol.style.Fill({color: "rgba(255,255,255,0.01)"}),
-      stroke: new ol.style.Stroke({color: f === selected ? "#d62728" : "rgba(60,60,60,0.35)",
-                                   width: f === selected ? 2.5 : 0.6})})});
-  map.addLayer(cellLayer);
-  map.getView().fit(cellLayer.getSource().getExtent(), {padding: [20, 20, 20, 20]});
-  document.getElementById("cells").addEventListener("change", e => cellLayer.setVisible(e.target.checked));
-  CELLS = await (await fetch("data/cells.json")).json();
-
-  map.on("singleclick", e => {
-    const px = document.getElementById("pixel");
-    for (const l of cogLayers) {
-      const d = l.getData(e.pixel);
-      if (d && d[0] !== undefined && d[0] > 0) { px.style.display = "block"; px.textContent = "map pixel: " + decode(d[0]); break; }
+// ---------------------------------------------------------------- map
+function transPalette() {
+  const K = M.classes.length, show = $("showstay").checked, pal = [];
+  for (let a = 0; a < 32; a++) for (let b = 0; b < 32; b++) {
+    let c = "rgba(0,0,0,0)";
+    if (a > 0 && b > 0 && a < K && b < K) {
+      if (a === b) c = show ? STAY : "rgba(0,0,0,0)";
+      else c = focus.has(a + "," + b) && !focus.get(a + "," + b) ? GRAY : cls(b).color;
     }
-    if (!cellLayer.getVisible()) return;
-    map.forEachFeatureAtPixel(e.pixel, f => { selectCell(f); return true; }, {layerFilter: l => l === cellLayer});
-  });
-  drawOverview();
-}
-
-function drawOverview() {
-  // Sankey: 1984 class -> class after first change -> 2014 class, top flows
-  const flows = S.flows.slice(0, 80), nodes = [], idx = {};
-  const node = (stage, code) => { const k = stage + ":" + code; if (!(k in idx)) { idx[k] = nodes.length;
-    nodes.push({label: label(code), color: color(code)}); } return idx[k]; };
-  const src = [], tgt = [], val = [];
-  const add = (a, b, v) => { src.push(a); tgt.push(b); val.push(v); };
-  for (const f of flows) {
-    const a = node(0, f.first), b = node(1, f.second), c = node(2, f.last);
-    add(a, b, f.area_km2); add(b, c, f.area_km2);
+    pal.push(c);
   }
-  Plotly.newPlot("sankey", [{type: "sankey", arrangement: "snap",
-    node: {label: nodes.map(n => n.label), color: nodes.map(n => n.color), pad: 8, thickness: 12},
-    link: {source: src, target: tgt, value: val, color: "rgba(120,120,120,0.25)"}}],
-    {height: 520, margin: {l: 5, r: 5, t: 25, b: 5}, font: {size: 11},
-     annotations: [["1984 class", 0], ["first change to", 0.5], ["2014 class", 1]].map(([t, x]) =>
-       ({text: t, x, y: 1.06, xref: "paper", yref: "paper", showarrow: false, xanchor: x === 0 ? "left" : x === 1 ? "right" : "center"}))},
-    {displayModeBar: false});
-
-  const sel = document.getElementById("pair");
-  sel.innerHTML = S.fate.map((f, i) => `<option value="${i}">${label(f.from)} → ${label(f.to)}
-    (${(f.pixels * S.pixel_km2).toFixed(0)} km²)</option>`).join("");
-  const drawFate = () => {
-    const f = S.fate[+sel.value];
-    const names = [`back in ${label(f.from)}`, `still ${label(f.to)}`, "other class"];
-    const cols = [color(f.from), color(f.to), "#999"];
-    Plotly.newPlot("fate", names.map((n, k) => ({x: f.years_after, y: f.share.map(r => 100 * r[k]),
-      name: n, type: "scatter", mode: "lines", stackgroup: "s", line: {color: cols[k], width: 0.5}})),
-      {height: 300, margin: {l: 50, r: 10, t: 10, b: 40}, xaxis: {title: "years after the first change"},
-       yaxis: {title: "share of pixels (%)", range: [0, 100]}, legend: {orientation: "h", y: -0.25}},
-      {displayModeBar: false});
-  };
-  sel.addEventListener("change", drawFate);
-  drawFate();
-
-  // Area changing each year, by the largest from -> to transitions
-  const totals = {};
-  S.per_year.forEach(y => y.matrix.forEach((row, i) => row.forEach((v, j) => {
-    if (v) totals[i + "," + j] = (totals[i + "," + j] || 0) + v; })));
-  const top = Object.entries(totals).sort((a, b) => b[1] - a[1]).slice(0, 10).map(e => e[0]);
-  const traces = top.map(k => { const [i, j] = k.split(",").map(Number); return {
-    x: S.per_year.map(y => y.year), y: S.per_year.map(y => y.matrix[i][j] * S.pixel_km2), type: "bar",
-    name: `${S.classes[i].label} → ${S.classes[j].label}`}; });
-  traces.push({x: S.per_year.map(y => y.year), type: "bar", name: "all other transitions", marker: {color: "#ccc"},
-    y: S.per_year.map(y => { let s = 0; y.matrix.forEach((row, i) => row.forEach((v, j) => {
-      if (!top.includes(i + "," + j)) s += v; })); return s * S.pixel_km2; })});
-  Plotly.newPlot("yearly", traces, {barmode: "stack", height: 380, margin: {l: 55, r: 10, t: 10, b: 30},
-    yaxis: {title: "area changing class (km²)"}, legend: {font: {size: 10}, orientation: "h", y: -0.12}},
-    {displayModeBar: false});
-
-  document.getElementById("paths").innerHTML = "<tr><th>path</th><th class='n'>km²</th></tr>" +
-    S.top_paths.filter(p => p.n_changes > 0).slice(0, 40).map(p =>
-      `<tr><td>${p.path}</td><td class="n">${p.area_km2.toFixed(0)}</td></tr>`).join("");
+  return pal;
+}
+function classPalette() {
+  const pal = new Array(32).fill("rgba(0,0,0,0)");
+  M.classes.forEach((c, i) => { if (i > 0) pal[i] = c.color; });
+  return pal;
+}
+function bandIndex(n) {  // class index of band n: the class code, with the nodata code as 0
+  return ["case", ["==", ["band", n], M.classes[0].code], 0, ["band", n]];
+}
+function setStyle() {
+  const mode = $("mode").value;
+  if (mode === "trans") rasterLayer.setStyle({color: ["palette", ["+", ["*", bandIndex(1), 32], bandIndex(2)], transPalette()]});
+  else if (mode === "start") rasterLayer.setStyle({color: ["palette", bandIndex(1), classPalette()]});
+  else if (mode === "end") rasterLayer.setStyle({color: ["palette", bandIndex(2), classPalette()]});
+  else {
+    const pal = ["rgba(0,0,0,0)", $("showstay").checked ? "#d9d9d9" : "rgba(0,0,0,0)"];
+    for (let t = 0; t < 3; t++) for (let y = 0; y < 30; y++) pal.push(mode === "ptype" ? TYPE_COLORS[t + 2] : ramp(seqBlue, y / 29));
+    rasterLayer.setStyle({color: ["palette", ["band", 1], pal]});
+  }
+  drawLegend();
+}
+function setRaster() {
+  const mode = $("mode").value;
+  const s = M.class_layers[$("y0").value], e = M.class_layers[$("y1").value];
+  const sources = mode === "ptype" || mode === "pyear" ? [{url: M.pathtype_layer}] : [{url: s}, {url: e}];
+  if (rasterLayer) { map.removeLayer(rasterLayer); rasterLayer.dispose(); }
+  rasterLayer = new ol.layer.WebGLTile({source: new ol.source.GeoTIFF({sources, normalize: false, interpolate: false,
+                                                                      projection: "DS"})});
+  map.getLayers().insertAt(1, rasterLayer);
+  setStyle();
+}
+function setupMap() {
+  proj4.defs("DS", M.proj4);
+  ol.proj.proj4.register(proj4);
+  const e = M.extent, pad = 0.6 * Math.max(e[2] - e[0], e[3] - e[1]);
+  ol.proj.get("DS").setExtent([e[0] - pad, e[1] - pad, e[2] + pad, e[3] + pad]);
+  view = new ol.View({projection: "DS"});
+  if (!map) {
+    map = new ol.Map({target: "map", view, layers: [new ol.layer.Tile({source: new ol.source.OSM(), opacity: 0.55})]});
+    map.on("pointermove", onHover);
+    map.on("singleclick", onClick);
+  } else map.setView(view);
+  cellSource = new ol.source.Vector();
+  const h = M.cells.half;
+  M.cells.lat.forEach((lat, i) => {
+    const lon = M.cells.lon[i];
+    const f = new ol.Feature(new ol.geom.Polygon([[[lon - h, lat - h], [lon + h, lat - h], [lon + h, lat + h],
+                                                  [lon - h, lat + h], [lon - h, lat - h]]]).transform("EPSG:4326", "DS"));
+    f.set("i", i);
+    cellSource.addFeature(f);
+  });
+  if (cellLayer) map.removeLayer(cellLayer);
+  cellLayer = new ol.layer.Vector({source: cellSource, style: f => {
+    const on = region && region.has(f.get("i"));
+    return new ol.style.Style({fill: new ol.style.Fill({color: on ? "rgba(25,25,25,0.06)" : "rgba(255,255,255,0.01)"}),
+      stroke: new ol.style.Stroke({color: on ? "#191919" : "rgba(60,60,60,0.25)", width: on ? 1.6 : 0.5})}); }});
+  map.addLayer(cellLayer);
+  cellLayer.setVisible($("grid").checked);
+  view.fit(M.extent, {padding: [20, 20, 20, 20]});
+  setRaster();
+  if (dragBox) map.removeInteraction(dragBox);
+  dragBox = new ol.interaction.DragBox({condition: () => regionMode === "box"});
+  dragBox.on("boxend", () => {
+    const g = dragBox.getGeometry();
+    region = new Set(cellSource.getFeatures().filter(f => g.intersectsCoordinate(ol.extent.getCenter(f.getGeometry().getExtent())))
+                     .map(f => f.get("i")));
+    cellLayer.changed(); update();
+  });
+  map.addInteraction(dragBox);
+}
+function setRegionMode(m) {
+  regionMode = m;
+  ["rwhole", "rbox", "rcell"].forEach(id => $(id).classList.toggle("on", id === {whole: "rwhole", box: "rbox", cell: "rcell"}[m]));
+  map.getInteractions().forEach(i => { if (i instanceof ol.interaction.DragPan) i.setActive(m !== "box"); });
+}
+function onClick(e) {
+  if (regionMode !== "cell") return;
+  map.forEachFeatureAtPixel(e.pixel, f => {
+    const i = f.get("i");
+    if (!region) region = new Set();
+    region.has(i) ? region.delete(i) : region.add(i);
+    if (!region.size) region = null;
+    return true;
+  }, {layerFilter: l => l === cellLayer});
+  cellLayer.changed(); update();
+}
+function onHover(e) {
+  if (!rasterLayer) return;
+  const d = rasterLayer.getData(e.pixel), px = $("pixel");
+  if (!d) { px.style.display = "none"; return; }
+  const mode = $("mode").value, nd = M.classes[0].code, ix = v => v === nd ? 0 : v;
+  let t = "";
+  if (mode === "ptype" || mode === "pyear") {
+    const c = d[0];
+    t = !c ? "" : c === 1 ? "stable over the full record" :
+      `${TYPE_NAMES[Math.floor((c - 2) / 30) + 2]}, first change ${M.years[0] + 1 + (c - 2) % 30}`;
+  } else {
+    const a = ix(d[0]), b = ix(d[1]);
+    if (a && b) t = a === b ? `${cls(a).label}, unchanged ${$("y0").value}-${$("y1").value}` :
+      `${cls(a).label} (${$("y0").value}) → ${cls(b).label} (${$("y1").value})`;
+  }
+  px.style.display = t ? "block" : "none"; px.textContent = t;
+}
+function drawLegend() {
+  const mode = $("mode").value, lg = $("legend");
+  if (mode === "ptype") { lg.innerHTML = "<b>Path type, " + M.years[0] + "-" + M.years[M.years.length - 1] + "</b>" +
+    [2, 3, 4].map(t => `<div><span class="sw" style="background:${TYPE_COLORS[t]}"></span>${TYPE_NAMES[t]}</div>`).join(""); return; }
+  if (mode === "pyear") { lg.innerHTML = `<b>Year of first change</b><div style="height:10px;border-radius:2px;background:linear-gradient(to right,${seqBlue.join(",")})"></div>` +
+    `<div>${M.years[0] + 1}<span style="float:right">${M.years[M.years.length - 1]}</span></div>`; return; }
+  const title = mode === "trans" ? "Changed into (end class)" : `Class in ${mode === "start" ? $("y0").value : $("y1").value}`;
+  let fam = null, h = `<b>${title}</b>`;
+  M.classes.forEach((c, i) => { if (!i) return;
+    if (c.family !== fam) { fam = c.family; }
+    h += `<div><span class="sw" style="background:${c.color}"></span>${c.label}</div>`; });
+  if (mode === "trans") h += `<div><span class="sw" style="background:${GRAY}"></span>unchecked transitions</div>`;
+  lg.innerHTML = h;
 }
 
-function selectCell(f) {
-  selected = f;
-  cellLayer.changed();
-  const c = CELLS[f.get("cell")];
-  document.querySelector("[data-tab=cell]").click();
-  document.getElementById("cellnote").textContent =
-    `Cell centered at ${c.lat.toFixed(2)}° N, ${(-c.lon).toFixed(2)}° W: ${c.km2.toFixed(0)} km² mapped.`;
-  const props = f.getProperties();
-  let h = "<h2>Path types</h2><table>" + ["stable", "one change", "returned to first class", "moved on"].map(t =>
-    `<tr><td><span style="color:${TYPE_COLORS[t]}">■</span> ${t}</td><td class="n">${(100 * props[t]).toFixed(1)}%</td></tr>`).join("") + "</table>";
-  h += "<h2>Largest paths</h2><table><tr><th>path</th><th class='n'>km²</th></tr>" +
-    c.top_paths.map(p => `<tr><td>${p[0]}</td><td class="n">${p[1].toFixed(1)}</td></tr>`).join("") + "</table>";
-  h += "<h2>1984 class vs 2014 class (km²)</h2><div id='se'></div>";
-  h += "<h2>Year-to-year class changes, summed 1985-2014 (km²)</h2><div id='ev'></div>";
-  h += "<h2>Group shares of land: ABoVE 1984, ABoVE 2014, SiB4 PFT map</h2><table><tr><th>group</th>" +
-    "<th class='n'>1984</th><th class='n'>2014</th><th class='n'>SiB4</th></tr>" +
-    Object.entries(c.groups).map(([g, v]) => `<tr><td>${g}</td>` + v.map(x =>
-      `<td class="n">${x === null ? "-" : (100 * x).toFixed(1) + "%"}</td>`).join("") + "</tr>").join("") + "</table>";
-  document.getElementById("celldetail").innerHTML = h;
-  const codes = S.classes.map(x => x.code), labs = S.classes.map(x => x.label);
-  const se = codes.map(() => codes.map(() => 0));
-  c.start_end.forEach(([a, b, v]) => { se[codes.indexOf(b)][codes.indexOf(a)] = v; });
-  const heat = (id, z, xt, yt) => Plotly.newPlot(id, [{type: "heatmap", z: z.map(r => r.map(v => v > 0 ? v : null)),
-    x: labs, y: labs, colorscale: "YlGnBu", reversescale: true, hoverongaps: false,
-    hovertemplate: "%{y} ← %{x}: %{z:.2f} km²<extra></extra>"}],
-    {height: 430, margin: {l: 120, r: 10, t: 10, b: 120}, xaxis: {title: xt, tickangle: -45},
-     yaxis: {title: yt}}, {displayModeBar: false});
-  heat("se", se, "1984 class", "2014 class");
-  const ev = c.events.map((row, i) => row.map((v, j) => v * S.pixel_km2));
-  heat("ev", ev[0].map((_, j) => ev.map(r => r[j])), "from", "to");
+// ---------------------------------------------------------------- panel
+async function update() {
+  const p = period(), m = await regionMatrix(p), K = M.classes.length;
+  let total = 0; m.forEach(r => r.forEach(v => total += v));
+  $("regionnote").textContent = region ? `${region.size} SiB4 cells, ${fmt(total)} km²` : `whole dataset, ${fmt(total)} km²`;
+  // transitions list
+  const all = [];
+  for (let a = 1; a < K; a++) for (let b = 1; b < K; b++) if (a !== b && m[a][b] > 0) all.push([a, b, m[a][b]]);
+  all.sort((x, y) => y[2] - x[2]);
+  topTrans = all.slice(0, 12);
+  const rowSum = m.map(r => r.reduce((s, v) => s + v, 0));
+  for (const [a, b] of topTrans) if (!focus.has(a + "," + b)) focus.set(a + "," + b, true);
+  $("trans").innerHTML = "<tr><th></th><th>from → to</th><th class='n'>km²</th><th class='n'>% of from class</th></tr>" +
+    topTrans.map(([a, b, v]) => { const k = a + "," + b, on = focus.get(k);
+      return `<tr class="${on ? "" : "off"}"><td><input type="checkbox" data-k="${k}" ${on ? "checked" : ""}></td>` +
+        `<td><span class="sw" style="background:${on ? cls(a).color : GRAY}"></span>${cls(a).label} → ` +
+        `<span class="sw" style="background:${on ? cls(b).color : GRAY}"></span>${cls(b).label}</td>` +
+        `<td class="n">${fmt(v)}</td><td class="n">${(100 * v / rowSum[a]).toFixed(1)}</td></tr>`; }).join("");
+  $("trans").querySelectorAll("input").forEach(c => c.addEventListener("change", () => {
+    focus.set(c.dataset.k, c.checked); refresh(); }));
+  setStyle();
+  drawNet(m); drawSankey(m); drawTime(); drawPathways(); drawFate();
+}
+function refresh() { update(); }
+function inFocus(a, b) { const k = a + "," + b; return !focus.has(k) || focus.get(k); }
+
+function drawNet(m) {
+  const K = M.classes.length, rows = [];
+  for (let c = 1; c < K; c++) {
+    let gain = 0, loss = 0, start = 0;
+    for (let o = 0; o < K; o++) { start += m[c][o]; if (o !== c && o > 0) { gain += m[o][c]; loss += m[c][o]; } }
+    if (gain + loss > 0) rows.push({c, gain, loss, net: gain - loss, start});
+  }
+  rows.reverse();
+  const y = rows.map(r => cls(r.c).label), col = rows.map(r => cls(r.c).color);
+  $("netnote").textContent = `${$("y0").value} to ${$("y1").value}. Bars: area gained (right) and lost (left); ` +
+    `the black tick is the net change.`;
+  Plotly.newPlot("net", [
+    {type: "bar", orientation: "h", y, x: rows.map(r => r.gain), name: "gained", marker: {color: col, line: {color: "#fff", width: 1}},
+     hovertemplate: "%{y}: +%{x:.1f} km² gained<extra></extra>"},
+    {type: "bar", orientation: "h", y, x: rows.map(r => -r.loss), name: "lost", marker: {color: col.map(c => rgba(c, 0.45)), line: {color: "#fff", width: 1}},
+     hovertemplate: "%{y}: %{x:.1f} km² lost<extra></extra>"},
+    {type: "scatter", mode: "markers", y, x: rows.map(r => r.net), name: "net", marker: {symbol: "line-ns-open", size: 14, color: "#191919", line: {width: 2.5}},
+     customdata: rows.map(r => 100 * r.net / r.start), hovertemplate: "%{y}: net %{x:+.1f} km² (%{customdata:+.1f}% of start area)<extra></extra>"}],
+    {barmode: "overlay", height: 34 + 24 * rows.length, margin: {l: 150, r: 20, t: 6, b: 34}, showlegend: false,
+     xaxis: {title: {text: "km²", font: {size: 12, color: "#666"}}, zeroline: true, zerolinecolor: "#c2c2c2", gridcolor: "#e7e7e7", tickfont: {color: "#666"}},
+     yaxis: {tickfont: {size: 12}}, font: {family: "system-ui, sans-serif", color: "#191919"}},
+    {displayModeBar: false, responsive: true});
 }
 
-document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => {
-  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
-  document.getElementById("overview").style.display = b.dataset.tab === "overview" ? "" : "none";
-  document.getElementById("cell").style.display = b.dataset.tab === "cell" ? "" : "none";
-}));
-init();
+function sankeyHover(div, base, fn) {
+  div.on("plotly_hover", ev => { const pt = ev.points[0]; if (pt.pointNumber === undefined || pt.source !== undefined) return;
+    Plotly.restyle(div, {"link.color": [fn(pt.pointNumber)]}); });
+  div.on("plotly_unhover", () => Plotly.restyle(div, {"link.color": [base]}));
+}
+function drawSankey(m) {
+  const K = M.classes.length, nodes = [], idx = {}, src = [], tgt = [], val = [], from = [], to = [];
+  const node = (side, c) => { const k = side + ":" + c; if (!(k in idx)) { idx[k] = nodes.length; nodes.push({side, c}); } return idx[k]; };
+  const links = [];
+  for (let a = 1; a < K; a++) for (let b = 1; b < K; b++) if (a !== b && m[a][b] > 0) links.push([a, b, m[a][b]]);
+  links.sort((x, y) => y[2] - x[2]);
+  const shown = links.slice(0, 60);
+  for (const [a, b, v] of shown) { src.push(node(0, a)); tgt.push(node(1, b)); val.push(v); from.push(a); to.push(b); }
+  const base = from.map((a, i) => inFocus(a, to[i]) ? rgba(cls(to[i]).color, 0.55) : rgba(GRAY, 0.5));
+  const div = $("sankey");
+  Plotly.newPlot(div, [{type: "sankey", arrangement: "snap", valueformat: ".1f", valuesuffix: " km²",
+    node: {label: nodes.map(n => cls(n.c).label), color: nodes.map(n => cls(n.c).color), pad: 7, thickness: 12,
+           line: {color: "#fff", width: 0.5}, hovertemplate: "%{label}: %{value:.1f} km²<extra></extra>"},
+    link: {source: src, target: tgt, value: val, color: base,
+           hovertemplate: "%{source.label} → %{target.label}: %{value:.1f} km²<extra></extra>"}}],
+    {height: 460, margin: {l: 4, r: 4, t: 24, b: 4}, font: {size: 11, family: "system-ui, sans-serif"},
+     annotations: [[$("y0").value, 0, "left"], [$("y1").value, 1, "right"]].map(([t, x, xa]) =>
+       ({text: `<b>${t}</b>`, x, y: 1.05, xref: "paper", yref: "paper", showarrow: false, xanchor: xa}))},
+    {displayModeBar: false, responsive: true});
+  sankeyHover(div, base, n => {
+    const nd = nodes[n];
+    return from.map((a, i) => nd.side === 0 ? (a === nd.c ? rgba(cls(a).color, 0.8) : rgba(GRAY, 0.25))
+                                            : (to[i] === nd.c ? rgba(cls(nd.c).color, 0.8) : rgba(GRAY, 0.25)));
+  });
+}
+
+async function drawTime() {
+  const K = M.classes.length, y0 = +$("y0").value, y1 = +$("y1").value;
+  const years = M.key_years.filter(y => y >= y0 && y <= y1);
+  const series = Array.from({length: K}, () => []);
+  for (const y of years) {
+    let col;
+    if (y === y0) { const p = M.periods.find(q => q.start === y0 && q.end === years[1]);
+      const m = await regionMatrix(p); col = m.map(r => r.reduce((s, v) => s + v, 0)); }
+    else { const p = M.periods.find(q => q.start === y0 && q.end === y); const m = await regionMatrix(p);
+      col = Array.from({length: K}, (_, b) => m.reduce((s, r) => s + r[b], 0)); }
+    col.forEach((v, c) => series[c].push(v));
+  }
+  const traces = [];
+  for (let c = 1; c < K; c++) {
+    const s = series[c]; if (!s[0]) continue;
+    const rel = s.map(v => v - s[0]);
+    if (Math.max(...rel.map(Math.abs)) < 1e-6) continue;
+    traces.push({x: years, y: rel, name: cls(c).label, type: "scatter", mode: "lines+markers",
+      line: {color: cls(c).color, width: 2}, marker: {size: 7, color: cls(c).color, line: {color: "#fff", width: 1.5}},
+      customdata: s.map(v => 100 * (v - s[0]) / s[0]),
+      hovertemplate: `${cls(c).label} %{x}: %{y:+.1f} km² (%{customdata:+.1f}%)<extra></extra>`});
+  }
+  $("timenote").textContent = `Change in each class's area since ${y0}, at the dataset's key years.`;
+  Plotly.newPlot("time", traces, {height: 360, margin: {l: 60, r: 10, t: 8, b: 40},
+    xaxis: {tickvals: years, gridcolor: "#e7e7e7", tickfont: {color: "#666"}},
+    yaxis: {title: {text: "km² since " + y0, font: {size: 12, color: "#666"}}, zerolinecolor: "#c2c2c2", gridcolor: "#e7e7e7", tickfont: {color: "#666"}},
+    legend: {font: {size: 11}, orientation: "h", y: -0.18}, font: {family: "system-ui, sans-serif"}, hovermode: "closest"},
+    {displayModeBar: false, responsive: true});
+}
+
+function drawPathways() {
+  if (!FLOWS) return;
+  const agg = new Map();
+  const cells = region ? [...region] : FLOWS.map((_, i) => i);
+  for (const c of cells) for (const [a, b, z, v] of FLOWS[c]) { const k = a + "," + b + "," + z; agg.set(k, (agg.get(k) || 0) + v); }
+  const trip = [...agg.entries()].map(([k, v]) => [...k.split(",").map(Number), v]).sort((x, y) => y[3] - x[3]).slice(0, 90);
+  const nodes = [], idx = {}, src = [], tgt = [], val = [], meta = [];
+  const node = (s, c) => { const k = s + ":" + c; if (!(k in idx)) { idx[k] = nodes.length; nodes.push({s, c}); } return idx[k]; };
+  for (const [a, b, z, v] of trip) {
+    src.push(node(0, a)); tgt.push(node(1, b)); val.push(v); meta.push({a, b, z, st: 0});
+    src.push(node(1, b)); tgt.push(node(2, z)); val.push(v); meta.push({a, b, z, st: 1});
+  }
+  // A band wears the class its pixels are leaving: stage 1 the first class, stage 2 the class after the first change.
+  const focused = t => inFocus(t.a, t.b) || inFocus(t.b, t.z);
+  const base = meta.map(t => focused(t) ? rgba(cls(t.st ? t.b : t.a).color, 0.45) : rgba(GRAY, 0.4));
+  const div = $("pathways");
+  const [f0, f1] = M.flow_years;
+  $("pathnote").textContent = `Changed pixels, ${f0} to ${f1}: first class, then the class of the first change, then the ` +
+    `last class. Hover a class to follow its pixels: bands take the color of the class the pixels are in.`;
+  Plotly.newPlot(div, [{type: "sankey", arrangement: "snap",
+    node: {label: nodes.map(n => cls(n.c).label), color: nodes.map(n => cls(n.c).color), pad: 7, thickness: 12,
+           line: {color: "#fff", width: 0.5}, hovertemplate: "%{label}: %{value:.1f} km²<extra></extra>"},
+    link: {source: src, target: tgt, value: val, color: base,
+           hovertemplate: "%{source.label} → %{target.label}: %{value:.1f} km²<extra></extra>"}}],
+    {height: 520, margin: {l: 4, r: 4, t: 24, b: 4}, font: {size: 11, family: "system-ui, sans-serif"},
+     annotations: [[`${f0} class`, 0, "left"], ["first change to", 0.5, "center"], [`${f1} class`, 1, "right"]].map(([t, x, xa]) =>
+       ({text: `<b>${t}</b>`, x, y: 1.05, xref: "paper", yref: "paper", showarrow: false, xanchor: xa}))},
+    {displayModeBar: false, responsive: true});
+  sankeyHover(div, base, n => {
+    const nd = nodes[n];
+    const hit = t => nd.s === 0 ? t.a === nd.c : nd.s === 1 ? t.b === nd.c : t.z === nd.c;
+    return meta.map(t => hit(t) ? rgba(cls(t.st ? t.b : t.a).color, 0.85) : rgba(GRAY, 0.2));
+  });
+}
+
+function drawFate() {
+  if (!M.fate) return;
+  const sel = $("pair");
+  if (!sel.options.length) {
+    sel.innerHTML = M.fate.map((f, i) => `<option value="${i}">${cls(f.from).label} → ${cls(f.to).label} (${fmt(f.km2)} km²)</option>`).join("");
+    sel.onchange = drawFate;
+  }
+  const f = M.fate[+sel.value];
+  const names = [`back in ${cls(f.from).label}`, `still ${cls(f.to).label}`, "moved on to another class"];
+  const cols = [cls(f.from).color, cls(f.to).color, "#9c9c9c"];
+  Plotly.newPlot("fate", names.map((n, k) => ({x: f.years_after, y: f.share.map(r => 100 * r[k]), name: n, type: "scatter",
+    mode: "lines", stackgroup: "s", line: {color: "#fff", width: 1}, fillcolor: cols[k],
+    hovertemplate: `${n}: %{y:.1f}% after %{x} years<extra></extra>`})),
+    {height: 300, margin: {l: 55, r: 10, t: 8, b: 40}, xaxis: {title: {text: "years since the first change", font: {size: 12, color: "#666"}}, tickfont: {color: "#666"}},
+     yaxis: {title: {text: "share of pixels (%)", font: {size: 12, color: "#666"}}, range: [0, 100], gridcolor: "#e7e7e7", tickfont: {color: "#666"}},
+     legend: {orientation: "h", y: -0.3, font: {size: 11}}, font: {family: "system-ui, sans-serif"}},
+    {displayModeBar: false, responsive: true});
+}
+
+// ---------------------------------------------------------------- controls
+$("y0").onchange = () => { if (+$("y1").value <= +$("y0").value)
+  $("y1").value = M.key_years.find(y => y > +$("y0").value); setRaster(); update(); };
+$("y1").onchange = () => { if (+$("y1").value <= +$("y0").value)
+  $("y0").value = [...M.key_years].reverse().find(y => y < +$("y1").value); setRaster(); update(); };
+$("mode").onchange = setRaster;
+$("showstay").onchange = setStyle;
+$("grid").onchange = e => cellLayer.setVisible(e.target.checked);
+$("rwhole").onclick = () => { region = null; setRegionMode("whole"); cellLayer.changed(); update(); };
+$("rbox").onclick = () => setRegionMode("box");
+$("rcell").onclick = () => setRegionMode("cell");
+$("all").onclick = () => { topTrans.forEach(([a, b]) => focus.set(a + "," + b, true)); update(); };
+$("none").onclick = () => { topTrans.forEach(([a, b]) => focus.set(a + "," + b, false)); update(); };
+$("ds").onchange = () => loadDataset($("ds").value);
+(async () => {
+  const ds = await (await fetch("data/datasets.json")).json();
+  $("ds").innerHTML = ds.map(d => `<option value="${d.id}">${d.short}</option>`).join("");
+  await loadDataset(ds[0].id);
+})();
 </script>
 </body>
 </html>
