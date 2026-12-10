@@ -71,6 +71,7 @@
       <label><input type="checkbox" id="grid" checked> SiB4 0.5° cells</label>
     </div>
     <div id="legend" class="float"></div>
+    <div id="zoomnote" class="float" style="right:8px;bottom:26px;padding:5px 9px;"></div>
   </div>
   <aside>
     <h2>Transitions in focus</h2>
@@ -106,6 +107,7 @@ const TYPE_NAMES = ["", "stable", "one change", "returned to first class", "move
 const seqBlue = ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"];
 let M, CELL_DATA = {}, FLOWS = null, map, view, rasterLayer, cellLayer, cellSource, dragBox;
 let region = null;             // null = whole dataset, else Set of cell indices
+let SHARE = null, SHARE_MAX = 1; // per cell: share of 30 m pixels in the checked transitions
 let regionMode = "whole", focus = new Map(), topTrans = [];
 const $ = id => document.getElementById(id);
 const fmt = v => v >= 1e6 ? (v / 1e6).toFixed(2) + " M" : v >= 1000 ? (v / 1000).toFixed(1) + "k" : v >= 10 ? v.toFixed(0) : v.toFixed(1);
@@ -126,14 +128,15 @@ async function loadDataset(id) {
   M = await getJSON(`data/${id}/meta.json`);
   CELL_DATA = {};
   FLOWS = M.flows_file ? await getJSON(M.flows_file) : null;
-  $("source").textContent = `${M.title} (doi:${M.doi}). Map layers sample the 30 m pixels every ` +
-    `${M.layer_res_m} m; all numbers use every 30 m pixel.`;
+  $("source").textContent = `${M.title} (doi:${M.doi}). Every number and every map pixel is a 30 m pixel; ` +
+    `nothing is resampled. Zoomed out, the map shows SiB4 0.5° cells.`;
   const ky = M.key_years;
   $("y0").innerHTML = ky.slice(0, -1).map(y => `<option>${y}</option>`).join("");
   $("y1").innerHTML = ky.slice(1).map(y => `<option>${y}</option>`).join("");
   $("y0").value = ky[0]; $("y1").value = ky[ky.length - 1];
-  for (const o of $("mode").options) if (o.value === "ptype" || o.value === "pyear") o.disabled = !M.pathtype_layer;
-  if (!M.pathtype_layer && ($("mode").value === "ptype" || $("mode").value === "pyear")) $("mode").value = "trans";
+  const hasPath = !!(M.layers30 && M.layers30.pathtype);
+  for (const o of $("mode").options) if (o.value === "ptype" || o.value === "pyear") o.disabled = !hasPath;
+  if (!hasPath && ($("mode").value === "ptype" || $("mode").value === "pyear")) $("mode").value = "trans";
   $("pathsec").style.display = FLOWS ? "" : "none";
   setupMap();
   region = null; setRegionMode("whole");
@@ -180,6 +183,9 @@ function bandIndex(n) {  // class index of band n: the class code, with the noda
 }
 function setStyle() {
   const mode = $("mode").value;
+  cellLayer && cellLayer.changed();
+  drawLegend();
+  if (!rasterLayer) return;
   if (mode === "trans") rasterLayer.setStyle({color: ["palette", ["+", ["*", bandIndex(1), 32], bandIndex(2)], transPalette()]});
   else if (mode === "start") rasterLayer.setStyle({color: ["palette", bandIndex(1), classPalette()]});
   else if (mode === "end") rasterLayer.setStyle({color: ["palette", bandIndex(2), classPalette()]});
@@ -190,15 +196,29 @@ function setStyle() {
   }
   drawLegend();
 }
+// Pixels are drawn only from native 30 m files without overviews, and only when zoomed in
+// far enough that the map shows them one by one; zoomed out, SiB4 cells show the share of
+// their 30 m pixels in the checked transitions.
+// Draw pixels only when each 30 m pixel covers at least one device pixel.
+const PIXEL_ZOOM_M = 30 * Math.max(1, window.devicePixelRatio || 1);
 function setRaster() {
   const mode = $("mode").value;
-  const s = M.class_layers[$("y0").value], e = M.class_layers[$("y1").value];
-  const sources = mode === "ptype" || mode === "pyear" ? [{url: M.pathtype_layer}] : [{url: s}, {url: e}];
-  if (rasterLayer) { map.removeLayer(rasterLayer); rasterLayer.dispose(); }
-  rasterLayer = new ol.layer.WebGLTile({source: new ol.source.GeoTIFF({sources, normalize: false, interpolate: false,
-                                                                      projection: "DS"})});
-  map.getLayers().insertAt(1, rasterLayer);
+  if (rasterLayer) { map.removeLayer(rasterLayer); rasterLayer.dispose(); rasterLayer = null; }
+  const L = M.layers30;
+  if (L) {
+    const sources = mode === "ptype" || mode === "pyear" ? [{url: L.pathtype}]
+      : [{url: L.class[$("y0").value]}, {url: L.class[$("y1").value]}];
+    rasterLayer = new ol.layer.WebGLTile({maxResolution: PIXEL_ZOOM_M,
+      source: new ol.source.GeoTIFF({sources, normalize: false, interpolate: false, projection: "DS"})});
+    map.getLayers().insertAt(1, rasterLayer);
+  }
   setStyle();
+  zoomNote();
+}
+function zoomNote() {
+  const z = $("zoomnote"), res = map.getView().getResolution();
+  if (!M.layers30) z.textContent = "Map shows SiB4 cells only: the 30 m pixel files are not hosted yet.";
+  else z.textContent = res > PIXEL_ZOOM_M ? "Zoom in to see the 30 m pixels." : "Showing 30 m pixels.";
 }
 function setupMap() {
   proj4.defs("DS", M.proj4);
@@ -209,6 +229,7 @@ function setupMap() {
   if (!map) {
     map = new ol.Map({target: "map", view, layers: [new ol.layer.Tile({source: new ol.source.OSM(), opacity: 0.55})]});
     map.on("pointermove", onHover);
+    map.on("moveend", () => { zoomNote(); drawLegend(); cellLayer && cellLayer.changed(); });
     map.on("singleclick", onClick);
   } else map.setView(view);
   cellSource = new ol.source.Vector();
@@ -221,10 +242,12 @@ function setupMap() {
     cellSource.addFeature(f);
   });
   if (cellLayer) map.removeLayer(cellLayer);
-  cellLayer = new ol.layer.Vector({source: cellSource, style: f => {
-    const on = region && region.has(f.get("i"));
-    return new ol.style.Style({fill: new ol.style.Fill({color: on ? "rgba(25,25,25,0.06)" : "rgba(255,255,255,0.01)"}),
-      stroke: new ol.style.Stroke({color: on ? "#191919" : "rgba(60,60,60,0.25)", width: on ? 1.6 : 0.5})}); }});
+  cellLayer = new ol.layer.Vector({source: cellSource, style: (f, res) => {
+    const i = f.get("i"), on = region && region.has(i);
+    const share = SHARE ? SHARE[i] : 0, showFill = !(rasterLayer && res <= PIXEL_ZOOM_M);
+    const fill = showFill && share > 0 ? ramp(seqBlue, Math.min(1, share / SHARE_MAX)) : "rgba(255,255,255,0.01)";
+    return new ol.style.Style({fill: new ol.style.Fill({color: fill}),
+      stroke: new ol.style.Stroke({color: on ? "#191919" : "rgba(60,60,60,0.25)", width: on ? 1.8 : 0.5})}); }});
   map.addLayer(cellLayer);
   cellLayer.setVisible($("grid").checked);
   view.fit(M.extent, {padding: [20, 20, 20, 20]});
@@ -256,8 +279,15 @@ function onClick(e) {
   cellLayer.changed(); update();
 }
 function onHover(e) {
-  if (!rasterLayer) return;
-  const d = rasterLayer.getData(e.pixel), px = $("pixel");
+  const px = $("pixel");
+  if (!rasterLayer || map.getView().getResolution() > PIXEL_ZOOM_M) {
+    let t = "";
+    map.forEachFeatureAtPixel(e.pixel, f => { const i = f.get("i");
+      t = `SiB4 cell ${M.cells.lat[i]}° N, ${-M.cells.lon[i]}° W: ${(100 * (SHARE ? SHARE[i] : 0)).toFixed(2)}% of 30 m pixels in the checked transitions`;
+      return true; }, {layerFilter: l => l === cellLayer});
+    px.style.display = t ? "block" : "none"; px.textContent = t; return;
+  }
+  const d = rasterLayer.getData(e.pixel);
   if (!d) { px.style.display = "none"; return; }
   const mode = $("mode").value, nd = M.classes[0].code, ix = v => v === nd ? 0 : v;
   let t = "";
@@ -274,6 +304,12 @@ function onHover(e) {
 }
 function drawLegend() {
   const mode = $("mode").value, lg = $("legend");
+  if (!rasterLayer || map.getView().getResolution() > PIXEL_ZOOM_M) {
+    lg.innerHTML = `<b>SiB4 cells: share of 30 m pixels<br>in the checked transitions, ${$("y0").value}-${$("y1").value}</b>` +
+      `<div style="height:10px;border-radius:2px;background:linear-gradient(to right,${seqBlue.join(",")})"></div>` +
+      `<div>0%<span style="float:right">${(100 * SHARE_MAX).toFixed(1)}% or more</span></div>`;
+    return;
+  }
   if (mode === "ptype") { lg.innerHTML = "<b>Path type, " + M.years[0] + "-" + M.years[M.years.length - 1] + "</b>" +
     [2, 3, 4].map(t => `<div><span class="sw" style="background:${TYPE_COLORS[t]}"></span>${TYPE_NAMES[t]}</div>`).join(""); return; }
   if (mode === "pyear") { lg.innerHTML = `<b>Year of first change</b><div style="height:10px;border-radius:2px;background:linear-gradient(to right,${seqBlue.join(",")})"></div>` +
@@ -307,6 +343,12 @@ async function update() {
         `<td class="n">${fmt(v)}</td><td class="n">${(100 * v / rowSum[a]).toFixed(1)}</td></tr>`; }).join("");
   $("trans").querySelectorAll("input").forEach(c => c.addEventListener("change", () => {
     focus.set(c.dataset.k, c.checked); refresh(); }));
+  const per = await cellPeriod(p);
+  SHARE = per.map(cell => { let tot = 0, hit = 0;
+    for (const [a, b, v] of cell) { if (a && b) { tot += v; if (a !== b && inFocus(a, b) && focus.has(a + "," + b)) hit += v; } }
+    return tot ? hit / tot : 0; });
+  const sorted = SHARE.filter(v => v > 0).sort((x, y) => x - y);
+  SHARE_MAX = sorted.length ? Math.max(1e-4, sorted[Math.floor(0.95 * (sorted.length - 1))]) : 1;
   setStyle();
   drawNet(m); drawSankey(m); drawTime(); drawPathways(); drawFate();
 }
