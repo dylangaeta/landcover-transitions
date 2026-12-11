@@ -11,18 +11,26 @@
 <script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js"></script>
 <style>
   :root { --ink: #191919; --ink2: #5f5f5f; --ink3: #8a8a8a; --grid: #e7e7e7; --surface: #ffffff; --plane: #f4f5f6;
-          --muted: #c9c9c9; --accent: #257de0; --panel: 470px; }
+          --muted: #c9c9c9; --accent: #257de0; --panel: 470px; --side: 300px; }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
   body { margin: 0; font: 13.5px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--plane);
-         display: grid; grid-template-columns: minmax(0, 1fr) var(--panel); overflow: hidden; }
-  body.collapsed { grid-template-columns: minmax(0, 1fr) 0; }
-  #map { position: relative; height: 100vh; background: #e9edf0; }
-  .card { position: absolute; z-index: 5; background: rgba(255,255,255,.97); border-radius: 10px;
-          box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 6px 20px rgba(0,0,0,.10); }
-  #ctl { left: 12px; top: 12px; width: 330px; padding: 12px 14px 10px; max-height: calc(100vh - 24px); overflow-y: auto; }
-  #ctl h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: -.1px; }
-  #ctl .sub { color: var(--ink2); font-size: 12px; margin: 1px 0 8px; }
+         display: grid; grid-template-columns: var(--side) minmax(0, 1fr) var(--panel); overflow: hidden; }
+  body.collapsed { grid-template-columns: var(--side) minmax(0, 1fr) 0; }
+  /* Controls and legend live in a side panel, never over the map; the map keeps only its zoom buttons. */
+  #side { height: 100vh; overflow-y: auto; padding: 12px 14px 16px; background: var(--surface); border-right: 1px solid var(--grid); }
+  #side h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: -.1px; }
+  #side .sub { color: var(--ink2); font-size: 12px; margin: 1px 0 8px; }
+  #mapcol { display: flex; flex-direction: column; height: 100vh; min-width: 0; }
+  #map { position: relative; flex: 1; min-height: 0; background: #e9edf0; }
+  #mapbar { display: flex; gap: 12px; align-items: center; min-height: 27px; padding: 4px 12px; font-size: 12px; color: var(--ink2);
+            background: var(--surface); border-top: 1px solid var(--grid); }
+  #mapbar #hover { color: var(--ink); }
+  #mapbar #hover:empty { display: none; }
+  #mapbar #hover:not(:empty) + #zoomnote { display: none; }
+  #mapbar #busy { margin-left: auto; display: none; }
+  .card { background: rgba(255,255,255,.97); border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 6px 20px rgba(0,0,0,.10); }
+  .hint { color: var(--ink3); font-size: 11.5px; margin-top: 3px; }
   .row { margin: 9px 0 0; }
   .lab { display: block; color: var(--ink2); font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px; margin-bottom: 4px; }
   select { font: inherit; width: 100%; padding: 5px 7px; border: 1px solid #cfcfcf; border-radius: 6px; background: #fff; }
@@ -46,7 +54,7 @@
   input[type=range].op { width: 100%; }
   #status { color: var(--ink2); font-size: 11.5px; margin-top: 9px; border-top: 1px solid var(--grid); padding-top: 7px; }
   #status .src { color: var(--ink3); }
-  #legend { right: 12px; bottom: 74px; padding: 8px 11px; max-height: 42vh; overflow-y: auto; width: 320px; font-size: 12px; }
+  #legend { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--grid); font-size: 12px; }
   #legend b { display: block; font-size: 11.5px; margin-bottom: 3px; cursor: pointer; }
   #legend b:after { content: " ▾"; color: var(--ink3); }
   #legend.min b:after { content: " ▸"; }
@@ -55,12 +63,9 @@
   #legend .lsub { color: var(--ink2); font-size: 11px; margin: -2px 0 3px; }
   .sw { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-right: 6px; vertical-align: -1px;
         box-shadow: inset 0 0 0 1px rgba(11,11,11,.14); flex: none; }
-  #hover { left: 50%; transform: translateX(-50%); top: 12px; padding: 5px 10px; display: none; font-size: 12px; white-space: nowrap; }
-  #busy { right: 12px; top: 12px; padding: 4px 10px; font-size: 12px; color: var(--ink2); display: none; }
-  #ptoggle { right: 12px; bottom: 34px; padding: 6px 11px; font: inherit; font-size: 12.5px; border: 0; cursor: pointer; }
-  /* popups above the floating cards; zoom buttons clear of the control card */
+  #ptoggle { margin-top: 10px; width: 100%; padding: 5px 8px; font: inherit; font-size: 12.5px; border: 1px solid #cfcfcf;
+             border-radius: 7px; background: #fff; cursor: pointer; }
   .ol-overlaycontainer-stopevent { z-index: 8; }
-  .ol-zoom { top: 46px; left: auto; right: 12px; }
   #popup { position: relative; width: 340px; padding: 10px 12px; }
   #popup:after { content: ""; position: absolute; left: 50%; bottom: -8px; margin-left: -8px; border: 8px solid transparent;
                  border-bottom: 0; border-top-color: #fff; }
@@ -90,33 +95,29 @@
   tr:hover td .only { visibility: visible; }
   .chip { display: inline-flex; vertical-align: -2px; margin-right: 6px; border-radius: 3px; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
   .chip i { display: block; width: 10px; height: 12px; }
+  #comptab td.n, #comptab th.n { width: 54px; }
+  #comptab td.d { color: var(--ink2); }
   .btns button { font: inherit; font-size: 12px; padding: 2px 8px; border: 1px solid #cfcfcf; border-radius: 5px; background: #fff; margin-right: 4px; cursor: pointer; }
   /* controls that do nothing for the current dataset (no pixels on the map) */
   .seg.off, .tog.off { opacity: .45; }
   .seg button:disabled, .tog.off { cursor: default; }
   /* touch screens have no hover, so the "only" buttons stay visible there */
   @media (hover: none) { td .only { visibility: visible; } }
-  /* Narrow screens (phones): the two-column layout left the map 0 px wide, so map buttons seemed dead.
-     Stack instead: map on top, controls under it (moved there by script), charts below. */
+  /* Narrow screens (phones): stack the map on top, then the controls, then the charts. */
   @media (max-width: 900px) {
     html, body { height: auto; }
-    body { display: block; overflow: visible; }
-    #map { height: 55vh; height: 55svh; min-height: 300px; }
-    #ctl { position: static; width: auto; max-height: none; overflow: visible; border-radius: 0; box-shadow: none;
-           border-bottom: 1px solid var(--grid); padding: 12px 16px 12px; }
+    body { display: flex; flex-direction: column; overflow: visible; }
+    #mapcol { order: -1; height: 60vh; height: 60svh; min-height: 320px; }
+    #side { height: auto; overflow: visible; border-right: 0; border-bottom: 1px solid var(--grid); padding: 12px 16px; }
     aside { height: auto; overflow: visible; border-left: 0; padding-bottom: 24px; }
     body.collapsed aside { display: block; }
     #ptoggle { display: none; }
-    .ol-zoom { top: 12px; }
-    #busy { right: auto; left: 12px; }
-    #legend { left: 12px; right: 44px; width: auto; bottom: 12px; max-height: 40%; }
     #regionnote { top: 0; }
   }
 </style>
 </head>
 <body>
-<div id="map">
-  <div id="ctl" class="card">
+<div id="side">
     <h1>Land cover transitions</h1>
     <div class="sub">30 m pixels on the SiB4 0.5° grid</div>
     <div class="row"><span class="lab">Dataset</span><select id="ds"></select></div>
@@ -139,25 +140,33 @@
     </div>
     <div class="row">
       <label class="tog" id="staytog"><input type="checkbox" id="showstay"> Unchanged pixels</label>
-      <label class="tog"><input type="checkbox" id="grid" checked> SiB4 cells</label>
+    </div>
+    <div class="row"><span class="lab">Grid</span>
+      <div class="seg" id="grids"><button data-g="none" class="on">None</button><button data-g="half">0.5° SiB4</button><button data-g="one">1°</button></div>
     </div>
     <div class="row"><span class="lab">Opacity</span><input type="range" class="op" id="opacity" min="0" max="100" value="100"></div>
     <div class="row"><span class="lab">Basemap</span>
       <div class="seg" id="bases"><button data-b="light" class="on">Light</button><button data-b="sat">Satellite</button><button data-b="none">None</button></div>
     </div>
-    <div class="row"><span class="lab">Chart region</span>
-      <div class="seg" id="regions"><button data-r="whole" class="on">All</button><button data-r="box">Box</button><button data-r="cell">Cells</button></div>
+    <div class="row"><span class="lab">Chart area</span>
+      <div class="seg" id="regions"><button data-r="whole" class="on">Whole map</button><button data-r="box">Drag a box</button><button data-r="cell">Click cells</button></div>
+      <div class="hint">Shift-drag on the map selects an area in any mode. Areas snap to whole grid cells.</div>
     </div>
-    <div id="status"><div id="zoomnote"></div><div class="src" id="source"></div></div>
-  </div>
-  <div id="legend" class="card"></div>
-  <div id="hover" class="card"></div>
-  <div id="busy" class="card">Drawing pixels…</div>
-  <button id="ptoggle" class="card">Hide charts</button>
+    <div id="legend"></div>
+    <div id="status"><div class="src" id="source"></div></div>
+    <button id="ptoggle">Hide charts</button>
+</div>
+<div id="mapcol">
+  <div id="map"></div>
+  <div id="mapbar"><span id="hover"></span><span id="zoomnote"></span><span id="busy">Drawing pixels…</span></div>
 </div>
 <div style="display:none"><div id="popup" class="card"></div></div>
 <aside>
   <div id="regionnote"></div>
+  <h2>Land cover</h2>
+  <p class="note" id="compnote"></p>
+  <div id="comp"></div>
+  <table id="comptab"></table>
   <h2>Top transitions</h2>
   <p class="note">Unchecked rows turn gray on the map and in the charts; “only” isolates one.</p>
   <div class="btns"><button id="all">All</button><button id="none">None</button></div>
@@ -196,6 +205,8 @@ let M, CELL_DATA = {}, FLOWS = null, map, view, rasterLayer, cellLayer, cellSour
 let Y0, Y1, MODE = "trans", BASE = "light", OPACITY = 1, PROJ = "EPSG:3857";
 let region = null;             // null = whole dataset, else Set of cell indices
 let SHARE = null, SHARE_MAX = 1; // per cell: share of 30 m pixels in the checked transitions
+let GRID = "none", cell1Layer, cell1Source, ONE = [], PARENT = [];  // 1° cells: each the 4 SiB4 0.5° cells inside it
+let CS = [], CS1 = [];          // per 0.5° and 1° cell: total area, area in checked transitions, class areas at start and end
 let regionMode = "whole", focus = new Map(), topTrans = [];
 const $ = id => document.getElementById(id);
 const fmt = v => v >= 1e6 ? (v / 1e6).toFixed(2) + " M" : v >= 1000 ? (v / 1000).toFixed(1) + "k" : v >= 10 ? v.toFixed(0) : v.toFixed(1);
@@ -232,7 +243,7 @@ const HASH = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
 function saveHash() {
   if (!map) return;
   const c = ol.proj.toLonLat(view.getCenter(), view.getProjection());
-  const q = new URLSearchParams({ds: M.id, y0: Y0, y1: Y1, mode: MODE, base: BASE, classes: GROUP,
+  const q = new URLSearchParams({ds: M.id, y0: Y0, y1: Y1, mode: MODE, base: BASE, classes: GROUP, grid: GRID,
     z: view.getZoom().toFixed(2), lon: c[0].toFixed(4), lat: c[1].toFixed(4)});
   history.replaceState(null, "", "#" + q);
 }
@@ -261,13 +272,11 @@ async function loadDataset(id, fromHash) {
   if (!hasPath && (MODE === "ptype" || MODE === "pyear")) MODE = "trans";
   if (fromHash && ["trans", "start", "end"].includes(HASH.mode)) MODE = HASH.mode;
   markOn("modes", "m", MODE); markOn("pmodes", "m", MODE);
-  // Without pixels on the map (ABoVE for now) the map-mode buttons and "Unchanged pixels" have nothing to change,
-  // so show them as off rather than letting them look broken.
+  // Without pixels on the map (ABoVE for now) the map modes color the cells instead; "Unchanged pixels" has nothing to show.
   const pixels = M.map === "ee" || !!M.layers30;
-  $("modes").classList.toggle("off", !pixels); $("staytog").classList.toggle("off", !pixels);
-  $("modes").querySelectorAll("button").forEach(b => { b.disabled = !pixels; });
+  $("staytog").classList.toggle("off", !pixels);
   $("showstay").disabled = !pixels;
-  $("staytog").title = $("modes").title = pixels ? "" : "No pixels on the map for this dataset yet; cells show their share in the checked transitions.";
+  $("staytog").title = pixels ? "" : "No pixels on the map for this dataset yet.";
   $("pathsec").style.display = FLOWS || M.window_flows ? "" : "none";
   $("fatesec").style.display = M.fate ? "" : "none";
   $("pair").innerHTML = "";
@@ -344,7 +353,7 @@ function bandIndex(n) {  // class index of band n: the class code, with the noda
   return ["case", ["==", ["band", n], M.classes[0].code], 0, ["band", n]];
 }
 function setStyle() {
-  cellLayer && cellLayer.changed();
+  redrawCells();
   if (M.map !== "ee" && rasterLayer) {
     if (MODE === "trans") rasterLayer.setStyle({color: ["palette", ["+", ["*", bandIndex(1), 32], bandIndex(2)], transPalette()]});
     else if (MODE === "start") rasterLayer.setStyle({color: ["palette", bandIndex(1), classPalette()]});
@@ -399,7 +408,7 @@ function setRaster() {
 function zoomNote() {
   const z = $("zoomnote"), res = view.getResolution();
   if (M.map === "ee") z.textContent = "Zoomed out: sampled 30 m pixels, never a majority class. Click a pixel for its history.";
-  else if (!M.layers30) z.textContent = "30 m pixels not yet on the map; cells show their share in checked transitions.";
+  else if (!M.layers30) z.textContent = "No 30 m pixels on the map for this dataset yet; cells are colored as the legend says.";
   else z.textContent = res > PIXEL_ZOOM_M ? "Zoom in for 30 m pixels." : "30 m pixels.";
 }
 function setupBasemaps() {
@@ -429,9 +438,10 @@ function setupMap(fromHash) {
   if (!map) {
     popup = new ol.Overlay({element: $("popup"), positioning: "bottom-center", offset: [0, -12], autoPan: {animation: {duration: 200}}});
     map = new ol.Map({target: "map", view, layers: setupBasemaps(), overlays: [popup],
+                      interactions: ol.interaction.defaults.defaults({shiftDragZoom: false}),
                       controls: ol.control.defaults.defaults({attributionOptions: {collapsible: true}})});
     map.on("pointermove", onHover);
-    map.on("moveend", () => { zoomNote(); drawLegend(); cellLayer && cellLayer.changed(); saveHash(); });
+    map.on("moveend", () => { zoomNote(); drawLegend(); redrawCells(); saveHash(); });
     map.on("singleclick", onClick);
   } else map.setView(view);
   closePopup();
@@ -444,30 +454,72 @@ function setupMap(fromHash) {
     f.set("i", i);
     cellSource.addFeature(f);
   });
+  // 1° cells: the four 0.5° SiB4 cells that share floor(lat) and floor(lon)
+  cell1Source = new ol.source.Vector(); ONE = []; PARENT = [];
+  const byKey = new Map();
+  M.cells.lat.forEach((lat, i) => {
+    const la = Math.floor(lat), lo = Math.floor(M.cells.lon[i]), k = la + "," + lo;
+    if (!byKey.has(k)) { byKey.set(k, ONE.length); ONE.push({lat: la, lon: lo, members: []}); }
+    PARENT[i] = byKey.get(k); ONE[PARENT[i]].members.push(i);
+  });
+  ONE.forEach((o, j) => {
+    const f = new ol.Feature(new ol.geom.Polygon([[[o.lon, o.lat], [o.lon + 1, o.lat], [o.lon + 1, o.lat + 1],
+                                                   [o.lon, o.lat + 1], [o.lon, o.lat]]]).transform("EPSG:4326", PROJ));
+    f.set("j", j); cell1Source.addFeature(f);
+  });
   if (cellLayer) map.removeLayer(cellLayer);
+  if (cell1Layer) map.removeLayer(cell1Layer);
+  const HIT = new ol.style.Fill({color: "rgba(255,255,255,0.01)"});  // near-clear fill so cells can be hovered and clicked
+  const edge = () => BASE === "sat" ? "rgba(255,255,255,0.4)" : "rgba(60,60,60,0.25)";
+  const strong = () => new ol.style.Stroke({color: BASE === "sat" ? "#ffffff" : "#191919", width: 2});
+  const filled = res => M.map !== "ee" && !(rasterLayer && res <= PIXEL_ZOOM_M);
   cellLayer = new ol.layer.Vector({source: cellSource, style: (f, res) => {
-    const i = f.get("i"), on = region && region.has(i);
-    const share = SHARE ? SHARE[i] : 0, showFill = M.map !== "ee" && !(rasterLayer && res <= PIXEL_ZOOM_M);
-    const fill = showFill && share > 0 ? ramp(seqBlue, Math.min(1, share / SHARE_MAX)) : "rgba(255,255,255,0.01)";
-    const edge = BASE === "sat" ? "rgba(255,255,255,0.35)" : "rgba(60,60,60,0.22)";
-    return new ol.style.Style({fill: new ol.style.Fill({color: fill}),
-      stroke: new ol.style.Stroke({color: on ? (BASE === "sat" ? "#ffffff" : "#191919") : edge, width: on ? 2 : 0.5})}); }});
-  map.addLayer(cellLayer);
-  cellLayer.setVisible($("grid").checked);
+    const i = f.get("i"), on = region && region.has(i) && GRID !== "one";
+    const c = GRID !== "one" && filled(res) ? cellColor(CS[i]) : null;
+    return new ol.style.Style({fill: c ? new ol.style.Fill({color: c}) : HIT,
+      stroke: on ? strong() : GRID === "half" ? new ol.style.Stroke({color: edge(), width: 0.5}) : undefined}); }});
+  cell1Layer = new ol.layer.Vector({source: cell1Source, style: (f, res) => {
+    const j = f.get("j"), on = region && ONE[j].members.every(i => region.has(i));
+    const c = filled(res) ? cellColor(CS1[j]) : null;
+    return new ol.style.Style({fill: c ? new ol.style.Fill({color: c}) : HIT,
+      stroke: on ? strong() : new ol.style.Stroke({color: edge(), width: 0.6})}); }});
+  map.addLayer(cellLayer); map.addLayer(cell1Layer);
+  setGrid(fromHash && ["none", "half", "one"].includes(HASH.grid) ? HASH.grid : GRID);
   if (fromHash && HASH.z && HASH.lon && HASH.lat) {
     view.setCenter(ol.proj.fromLonLat([+HASH.lon, +HASH.lat], PROJ)); view.setZoom(+HASH.z);
-  } else view.fit(M.extent, {size: map.getSize(), padding: [20, 20, 20, 360]});
+  } else view.fit(M.extent, {size: map.getSize(), padding: [16, 16, 16, 16]});
   setRaster();
+  // Area selection: drag a box in "Drag a box" mode, or shift-drag in any mode. It selects the cells of the
+  // current grid (0.5° cells when the grid is off) whose centers fall in the box.
   if (dragBox) map.removeInteraction(dragBox);
-  dragBox = new ol.interaction.DragBox({condition: () => regionMode === "box"});
+  dragBox = new ol.interaction.DragBox({condition: e => ol.events.condition.mouseActionButton(e) &&
+    (regionMode === "box" || ol.events.condition.shiftKeyOnly(e))});
   dragBox.on("boxend", () => {
-    const g = dragBox.getGeometry();
-    region = new Set(cellSource.getFeatures().filter(f => g.intersectsCoordinate(ol.extent.getCenter(f.getGeometry().getExtent())))
-                     .map(f => f.get("i")));
+    const g = dragBox.getGeometry(), inBox = f => g.intersectsCoordinate(ol.extent.getCenter(f.getGeometry().getExtent()));
+    region = GRID === "one"
+      ? new Set(cell1Source.getFeatures().filter(inBox).flatMap(f => ONE[f.get("j")].members))
+      : new Set(cellSource.getFeatures().filter(inBox).map(f => f.get("i")));
     if (!region.size) region = null;
-    cellLayer.changed(); update();
+    redrawCells(); update();
   });
   map.addInteraction(dragBox);
+}
+function redrawCells() { cellLayer && cellLayer.changed(); cell1Layer && cell1Layer.changed(); }
+function setGrid(g) {
+  GRID = g; markOn("grids", "g", g);
+  if (cell1Layer) cell1Layer.setVisible(g === "one");
+  redrawCells();
+}
+// Cell colors where the map has no pixels (ABoVE): Transitions colors a cell by the most common new class among
+// its checked transitions, stronger where those transitions cover more of the cell; Start and End class color it
+// by its most common class in that year.
+function cellColor(st) {
+  if (!st || !st.tot) return null;
+  const top = v => { let k = 0; for (let c = 1; c < v.length; c++) if (v[c] > v[k]) k = c; return v[k] > 0 ? k : 0; };
+  if (MODE === "start" || MODE === "end") { const k = top(MODE === "start" ? st.s : st.e); return k ? rgba(cls(k).color, 0.8) : null; }
+  if (!st.hit) return null;
+  const k = top(st.t);
+  return k ? rgba(cls(k).color, 0.2 + 0.75 * Math.min(1, st.hit / st.tot / SHARE_MAX)) : null;
 }
 function setRegionMode(m) {
   regionMode = m;
@@ -478,14 +530,16 @@ function setRegionMode(m) {
 function closePopup() { if (popup) popup.setPosition(undefined); }
 function onClick(e) {
   if (regionMode === "cell") {
+    const layer = GRID === "one" ? cell1Layer : cellLayer;
     map.forEachFeatureAtPixel(e.pixel, f => {
-      const i = f.get("i");
+      const ids = GRID === "one" ? ONE[f.get("j")].members : [f.get("i")];
       if (!region) region = new Set();
-      region.has(i) ? region.delete(i) : region.add(i);
+      const all = ids.every(i => region.has(i));
+      ids.forEach(i => all ? region.delete(i) : region.add(i));
       if (!region.size) region = null;
       return true;
-    }, {layerFilter: l => l === cellLayer});
-    cellLayer.changed(); update();
+    }, {layerFilter: l => l === layer});
+    redrawCells(); update();
     return;
   }
   if (regionMode === "box") return;
@@ -535,9 +589,13 @@ function onHover(e) {
   const px = $("hover");
   let t = "";
   if (M.map === "ee" || !rasterLayer || view.getResolution() > PIXEL_ZOOM_M) {
-    if (regionMode === "cell" || M.map !== "ee") map.forEachFeatureAtPixel(e.pixel, f => { const i = f.get("i");
-      t = `Cell ${M.cells.lat[i]}° N, ${-M.cells.lon[i]}° W · ${(100 * (SHARE ? SHARE[i] : 0)).toFixed(2)}% in checked transitions`;
-      return true; }, {layerFilter: l => l === cellLayer});
+    const one = GRID === "one", layer = one ? cell1Layer : cellLayer;
+    const ll = (lat, lon) => `${Math.abs(lat)}° ${lat >= 0 ? "N" : "S"}, ${Math.abs(lon)}° ${lon >= 0 ? "E" : "W"}`;
+    if (regionMode === "cell" || M.map !== "ee" || GRID !== "none") map.forEachFeatureAtPixel(e.pixel, f => {
+      const st = one ? CS1[f.get("j")] : CS[f.get("i")];
+      const where = one ? `1° cell ${ll(ONE[f.get("j")].lat + 0.5, ONE[f.get("j")].lon + 0.5)}` : `Cell ${ll(M.cells.lat[f.get("i")], M.cells.lon[f.get("i")])}`;
+      t = `${where} · ${(100 * (st && st.tot ? st.hit / st.tot : 0)).toFixed(2)}% in checked transitions`;
+      return true; }, {layerFilter: l => l === layer});
   } else {
     const d = rasterLayer.getData(e.pixel);
     if (d) {
@@ -552,15 +610,20 @@ function onHover(e) {
       }
     }
   }
-  px.style.display = t ? "block" : "none"; px.textContent = t;
+  px.textContent = t;
 }
 function drawLegend() {
   const lg = $("legend");
   const pixelsShown = rasterLayer && (M.map === "ee" || view.getResolution() <= PIXEL_ZOOM_M);
   if (!pixelsShown) {
-    lg.innerHTML = `<b>Checked transitions, share of cell, ${Y0}–${Y1}</b>` +
-      `<div style="height:10px;border-radius:2px;background:linear-gradient(to right,${seqBlue.join(",")})"></div>` +
-      `<div>0%<span style="float:right">${(100 * SHARE_MAX).toFixed(1)}% or more</span></div>`;
+    const unit = GRID === "one" ? "1° cell" : "0.5° SiB4 cell";
+    const sub = MODE === "trans"
+      ? `Each ${unit}: the most common new class among its checked transitions. Fainter: those transitions cover less of the cell (full color at ${(100 * SHARE_MAX).toFixed(1)}% or more).`
+      : `Each ${unit}: its most common class in ${MODE === "start" ? Y0 : Y1}.`;
+    let h = `<b>${MODE === "trans" ? `Checked transitions, ${Y0}–${Y1}` : `Most common class, ${MODE === "start" ? Y0 : Y1}`}</b>` +
+      `<div class="lsub">${sub}</div><div class="grid2">`;
+    VC.forEach((c, i) => { if (i) h += `<div><span class="sw" style="background:${c.color}"></span>${c.label}</div>`; });
+    lg.innerHTML = h + "</div>";
     return;
   }
   if (MODE === "ptype") { lg.innerHTML = `<b>Path type, ${M.years[0]}–${M.years[M.years.length - 1]}</b>` +
@@ -585,7 +648,9 @@ async function update() {
   const p = period(Y0, Y1), m = await viewMatrix(p), K = VC.length;
   if (n !== updating) return;
   let total = 0; m.forEach(r => r.forEach(v => total += v));
-  $("regionnote").innerHTML = `${region ? `${region.size} SiB4 cells` : "All cells"}, ${Y0}–${Y1} <span class="sm">· ${fmt(total)} km²</span>`;
+  const n1 = region ? new Set([...region].map(i => PARENT[i])).size : 0;
+  $("regionnote").innerHTML = `${region ? (GRID === "one" ? `${n1} selected 1° cell${n1 > 1 ? "s" : ""}` : `${region.size} selected SiB4 cell${region.size > 1 ? "s" : ""}`)
+    : "Whole map"}, ${Y0}–${Y1} <span class="sm">· ${fmt(total)} km²</span>`;
   const all = [];
   for (let a = 1; a < K; a++) for (let b = 1; b < K; b++) if (a !== b && m[a][b] > 0) all.push([a, b, m[a][b]]);
   all.sort((x, y) => y[2] - x[2]);
@@ -603,14 +668,22 @@ async function update() {
     topTrans.forEach(([a, b]) => focus.set(a + "," + b, a + "," + b === c.dataset.k)); focusChanged(); }));
   const per = await cellPeriod(p);
   if (n !== updating) return;
-  SHARE = per.map(cell => { let tot = 0, hit = 0;
+  CS = per.map(cell => { const st = {tot: 0, hit: 0, s: new Float64Array(K), e: new Float64Array(K), t: new Float64Array(K)};
     for (const [ra, rb, v] of cell) { const a = G[ra], b = G[rb];
-      if (a && b) { tot += v; if (a !== b && inFocus(a, b) && focus.has(a + "," + b)) hit += v; } }
-    return tot ? hit / tot : 0; });
+      if (a && b) { st.tot += v; st.s[a] += v; st.e[b] += v;
+        if (a !== b && inFocus(a, b) && focus.has(a + "," + b)) { st.hit += v; st.t[b] += v; } } }
+    return st; });
+  CS1 = ONE.map(o => { const st = {tot: 0, hit: 0, s: new Float64Array(K), e: new Float64Array(K), t: new Float64Array(K)};
+    for (const i of o.members) { const c = CS[i]; st.tot += c.tot; st.hit += c.hit;
+      for (let k = 0; k < K; k++) { st.s[k] += c.s[k]; st.e[k] += c.e[k]; st.t[k] += c.t[k]; } }
+    return st; });
+  SHARE = CS.map(c => c.tot ? c.hit / c.tot : 0);
   const sorted = SHARE.filter(v => v > 0).sort((x, y) => x - y);
   SHARE_MAX = sorted.length ? Math.max(1e-4, sorted[Math.floor(0.95 * (sorted.length - 1))]) : 1;
   setStyle();
-  drawNet(m); await drawStages(); drawSankey(m); await drawTime(); await drawPathways(); drawFate();
+  const comp = await composition();
+  if (n !== updating) return;
+  drawComp(comp); drawNet(m); await drawStages(); drawSankey(m); drawTime(comp); await drawPathways(); drawFate();
 }
 function focusChanged() { if (M.map === "ee") setRaster(); update(); }
 function inFocus(a, b) { const k = a + "," + b; return !focus.has(k) || focus.get(k); }
@@ -703,7 +776,7 @@ function drawSankey(m) {
   });
 }
 
-async function drawTime() {
+async function composition() {
   const K = VC.length;
   const years = M.key_years.filter(y => y >= Y0 && y <= Y1);
   const series = Array.from({length: K}, () => []);
@@ -713,6 +786,34 @@ async function drawTime() {
     else { const m = await viewMatrix(period(Y0, y)); col = Array.from({length: K}, (_, b) => m.reduce((s, r) => s + r[b], 0)); }
     col.forEach((v, c) => series[c].push(v));
   }
+  return {years, series};
+}
+// Land cover share of the chosen area: start year, mean of the key years in the period, end year.
+function drawComp({years, series}) {
+  const K = VC.length, n = years.length;
+  const share = col => { let t = 0; for (let c = 1; c < K; c++) t += col[c]; return Array.from({length: K}, (_, c) => t ? 100 * col[c] / t : 0); };
+  const start = share(series.map(s => s[0])), end = share(series.map(s => s[n - 1]));
+  const mean = share(series.map(s => s.reduce((a, v) => a + v, 0) / n));
+  const rows = [];
+  for (let c = 1; c < K; c++) if (Math.max(start[c], mean[c], end[c]) >= 0.05) rows.push(c);
+  rows.sort((a, b) => mean[b] - mean[a]);
+  const labs = [`${Y1}`, `Mean`, `${Y0}`];   // Plotly draws the first bar at the bottom
+  $("compnote").textContent = `Share of the area in each class: ${Y0}, the mean of the ${n} key years ${years.join(", ")}, and ${Y1}.`;
+  Plotly.newPlot("comp", rows.map(c => ({type: "bar", orientation: "h", name: cls(c).label, y: labs, x: [end[c], mean[c], start[c]],
+    marker: {color: cls(c).color, line: {color: "#fff", width: 0.5}}, hovertemplate: `${cls(c).label}, %{y}: %{x:.1f}%<extra></extra>`})),
+    {barmode: "stack", height: 130, showlegend: false, margin: {l: 44, r: 8, t: 4, b: 22}, bargap: 0.25,
+     xaxis: {range: [0, 100], ticksuffix: "%", tickfont: {color: "#666", size: 10.5}, gridcolor: "#e7e7e7"},
+     yaxis: {tickfont: {color: "#444", size: 11}}, font: {family: "system-ui, sans-serif"}},
+    {displayModeBar: false, responsive: true});
+  const pct = v => v >= 10 ? v.toFixed(0) : v.toFixed(1);
+  $("comptab").innerHTML = `<tr><th>Class</th><th class='n'>${Y0}</th><th class='n'>Mean</th><th class='n'>${Y1}</th><th class='n'>Change</th></tr>` +
+    rows.map(c => { const d = end[c] - start[c];
+      return `<tr><td><span class="sw" style="background:${cls(c).color}"></span>${cls(c).label}</td>` +
+        `<td class="n">${pct(start[c])}%</td><td class="n">${pct(mean[c])}%</td><td class="n">${pct(end[c])}%</td>` +
+        `<td class="n d">${Math.abs(d) < 0.05 ? "0" : (d > 0 ? "+" : "−") + Math.abs(d).toFixed(1)} pts</td></tr>`; }).join("");
+}
+function drawTime({years, series}) {
+  const K = VC.length;
   const traces = [];
   for (let c = 1; c < K; c++) {
     const s = series[c]; if (!s[0]) continue;
@@ -804,12 +905,12 @@ $("groups").querySelectorAll("button").forEach(b => b.onclick = () => {
 $("bases").querySelectorAll("button").forEach(b => b.onclick = () => {
   BASE = b.dataset.b; markOn("bases", "b", BASE);
   baseLayers.light.setVisible(BASE === "light"); baseLayers.sat.setVisible(BASE === "sat");
-  cellLayer.changed(); saveHash(); });
+  redrawCells(); saveHash(); });
 $("opacity").oninput = e => { OPACITY = e.target.value / 100; if (rasterLayer) rasterLayer.setOpacity(OPACITY); };
 $("showstay").onchange = () => { M.map === "ee" ? setRaster() : setStyle(); };
-$("grid").onchange = e => cellLayer.setVisible(e.target.checked);
+$("grids").querySelectorAll("button").forEach(b => b.onclick = () => { setGrid(b.dataset.g); drawLegend(); saveHash(); });
 $("regions").querySelectorAll("button").forEach(b => b.onclick = () => {
-  if (b.dataset.r === "whole") { region = null; cellLayer.changed(); update(); }
+  if (b.dataset.r === "whole") { region = null; redrawCells(); update(); }
   setRegionMode(b.dataset.r); });
 $("all").onclick = () => { topTrans.forEach(([a, b]) => focus.set(a + "," + b, true)); focusChanged(); };
 $("none").onclick = () => { topTrans.forEach(([a, b]) => focus.set(a + "," + b, false)); focusChanged(); };
@@ -821,15 +922,6 @@ $("ptoggle").onclick = () => {
   if (!c) window.dispatchEvent(new Event("resize"));
 };
 document.addEventListener("keydown", e => { if (e.key === "Escape") closePopup(); });
-// Phones: controls sit under the map instead of over it, and the legend starts folded so the map stays visible.
-const NARROW = window.matchMedia("(max-width: 900px)");
-function placeControls() {
-  if (NARROW.matches) $("map").after($("ctl")); else $("map").prepend($("ctl"));
-  if (map) map.updateSize();
-}
-NARROW.addEventListener("change", placeControls);
-placeControls();
-if (NARROW.matches) $("legend").classList.add("min");
 (async () => {
   const ds = await getJSON("data/datasets.json");
   $("ds").innerHTML = ds.map(d => `<option value="${d.id}">${d.short}</option>`).join("");
