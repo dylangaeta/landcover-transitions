@@ -258,6 +258,7 @@ async function getJSON(url) {  // per-cell files are stored gzipped
 async function loadDataset(id, fromHash) {
   M = await getJSON(`data/${id}/meta.json`);
   CELL_DATA = {};
+  $("hover").textContent = "";  // drop the last dataset's cell text
   FLOWS = M.flows_file ? await getJSON(M.flows_file) : null;
   const doi = /^10\./.test(M.doi) ? ` doi:${M.doi}` : "";
   $("source").textContent = `${M.title}.${doi}`;
