@@ -208,6 +208,7 @@ let SHARE = null, SHARE_MAX = 1; // per cell: share of 30 m pixels in the checke
 let GRID = "none", cell1Layer, cell1Source, ONE = [], PARENT = [];  // 1° cells: each the 4 SiB4 0.5° cells inside it
 let CS = [], CS1 = [];          // per 0.5° and 1° cell: total area, area in checked transitions, class areas at start and end
 let regionMode = "whole", focus = new Map(), topTrans = [];
+let focusRest = true;  // state of the transitions outside the table: off after "None" or "only", on after "All"
 const $ = id => document.getElementById(id);
 const fmt = v => v >= 1e6 ? (v / 1e6).toFixed(2) + " M" : v >= 1000 ? (v / 1000).toFixed(1) + "k" : v >= 10 ? v.toFixed(0) : v.toFixed(1);
 let G = [], VC = [], GROUP = "short";
@@ -283,7 +284,7 @@ async function loadDataset(id, fromHash) {
   $("pair").innerHTML = "";
   setupMap(fromHash);
   region = null; setRegionMode("whole");
-  focus = new Map();
+  focus = new Map(); focusRest = true;
   await update();
 }
 function period(a, b) { return M.periods.find(p => p.start === a && p.end === b); }
@@ -339,7 +340,7 @@ function transPalette() {
     if (a > 0 && b > 0 && a < K && b < K) {
       const ga = G[a], gb = G[b];
       if (ga === gb) c = show ? STAY : "rgba(0,0,0,0)";
-      else c = focus.has(ga + "," + gb) && !focus.get(ga + "," + gb) ? GRAY : cls(gb).color;
+      else c = inFocus(ga, gb) ? cls(gb).color : GRAY;
     }
     pal.push(c);
   }
@@ -382,8 +383,10 @@ function setRaster() {
   if (rasterLayer) { map.removeLayer(rasterLayer); rasterLayer.dispose(); rasterLayer = null; }
   pending = 0; $("busy").style.display = "none";
   if (M.map === "ee") {
-    const off = [...focus.entries()].filter(([, on]) => !on).map(([k]) => {
-      const [a, b] = k.split(",").map(Number); return isGrouped() ? `${a}-${b}` : `${M.classes[a].code}-${M.classes[b].code}`; }).join(",");
+    // The tile service takes the switched-off transitions; after "None" or "only" that is every pair but the checked ones.
+    const offPairs = [];
+    for (let a = 1; a < VC.length; a++) for (let b = 1; b < VC.length; b++) if (a !== b && !inFocus(a, b)) offPairs.push([a, b]);
+    const off = offPairs.map(([a, b]) => isGrouped() ? `${a}-${b}` : `${M.classes[a].code}-${M.classes[b].code}`).join(",");
     const q = new URLSearchParams({ds: M.id, y0: Y0, y1: Y1, mode: MODE, off, stay: $("showstay").checked ? "1" : "0"});
     if (isGrouped()) {  // the service draws shown classes: each source code's group and each group's color
       q.set("grp", M.classes.slice(1).map((c, i) => `${c.code}:${G[i + 1]}`).join(","));
@@ -435,7 +438,12 @@ function setupMap(fromHash) {
     const e = M.extent, pad = 0.6 * Math.max(e[2] - e[0], e[3] - e[1]);
     ol.proj.get("DS").setExtent([e[0] - pad, e[1] - pad, e[2] + pad, e[3] + pad]);
   }
-  view = new ol.View({projection: PROJ, maxZoom: 19});
+  // Keep the view on the dataset: no zooming out or panning past its domain (plus a small margin).
+  let dom;
+  if (M.map === "ee") { const [w, s, e, n] = M.extent_lonlat;
+    dom = ol.proj.transformExtent([Math.max(w - 3, -180), Math.max(s - 3, -85), Math.min(e + 3, 180), Math.min(n + 1, 85)], "EPSG:4326", PROJ); }
+  else { const e = M.extent, m = 0.05 * Math.max(e[2] - e[0], e[3] - e[1]); dom = [e[0] - m, e[1] - m, e[2] + m, e[3] + m]; }
+  view = new ol.View({projection: PROJ, maxZoom: 19, extent: dom, showFullExtent: true});
   if (!map) {
     popup = new ol.Overlay({element: $("popup"), positioning: "bottom-center", offset: [0, -12], autoPan: {animation: {duration: 200}}});
     map = new ol.Map({target: "map", view, layers: setupBasemaps(), overlays: [popup],
@@ -657,7 +665,7 @@ async function update() {
   all.sort((x, y) => y[2] - x[2]);
   topTrans = all.slice(0, 12);
   const rowSum = m.map(r => r.reduce((s, v) => s + v, 0));
-  for (const [a, b] of topTrans) if (!focus.has(a + "," + b)) focus.set(a + "," + b, true);
+  for (const [a, b] of topTrans) if (!focus.has(a + "," + b)) focus.set(a + "," + b, focusRest);
   $("trans").innerHTML = "<tr><th></th><th>Transition</th><th class='n'>km²</th><th class='n'>% of origin</th><th></th></tr>" +
     topTrans.map(([a, b, v]) => { const k = a + "," + b, on = focus.get(k);
       return `<tr class="${on ? "" : "off"}"><td><input type="checkbox" data-k="${k}" ${on ? "checked" : ""}></td>` +
@@ -666,13 +674,13 @@ async function update() {
         `<td><button class="only" data-k="${k}">only</button></td></tr>`; }).join("");
   $("trans").querySelectorAll("input").forEach(c => c.addEventListener("change", () => { focus.set(c.dataset.k, c.checked); focusChanged(); }));
   $("trans").querySelectorAll(".only").forEach(c => c.addEventListener("click", () => {
-    topTrans.forEach(([a, b]) => focus.set(a + "," + b, a + "," + b === c.dataset.k)); focusChanged(); }));
+    focus = new Map(topTrans.map(([a, b]) => [a + "," + b, a + "," + b === c.dataset.k])); focusRest = false; focusChanged(); }));
   const per = await cellPeriod(p);
   if (n !== updating) return;
   CS = per.map(cell => { const st = {tot: 0, hit: 0, s: new Float64Array(K), e: new Float64Array(K), t: new Float64Array(K)};
     for (const [ra, rb, v] of cell) { const a = G[ra], b = G[rb];
       if (a && b) { st.tot += v; st.s[a] += v; st.e[b] += v;
-        if (a !== b && inFocus(a, b) && focus.has(a + "," + b)) { st.hit += v; st.t[b] += v; } } }
+        if (a !== b && inFocus(a, b)) { st.hit += v; st.t[b] += v; } } }
     return st; });
   CS1 = ONE.map(o => { const st = {tot: 0, hit: 0, s: new Float64Array(K), e: new Float64Array(K), t: new Float64Array(K)};
     for (const i of o.members) { const c = CS[i]; st.tot += c.tot; st.hit += c.hit;
@@ -687,7 +695,7 @@ async function update() {
   drawComp(comp); drawNet(m); await drawStages(); drawSankey(m); drawTime(comp); await drawPathways(); drawFate();
 }
 function focusChanged() { if (M.map === "ee") setRaster(); update(); }
-function inFocus(a, b) { const k = a + "," + b; return !focus.has(k) || focus.get(k); }
+function inFocus(a, b) { const k = a + "," + b; return focus.has(k) ? focus.get(k) : focusRest; }
 
 // Net change per class, largest net gain at the top and largest net loss at the bottom.
 function drawNet(m) {
@@ -902,7 +910,7 @@ for (const id of ["modes", "pmodes"]) $(id).querySelectorAll("button").forEach(b
   MODE = b.dataset.m; markOn("modes", "m", MODE); markOn("pmodes", "m", MODE); setRaster(); saveHash(); });
 $("groups").querySelectorAll("button").forEach(b => b.onclick = () => {
   GROUP = b.dataset.g; markOn("groups", "g", GROUP);
-  setGrouping(); focus = new Map(); $("pair").innerHTML = ""; closePopup(); setRaster(); update(); saveHash(); });
+  setGrouping(); focus = new Map(); focusRest = true; $("pair").innerHTML = ""; closePopup(); setRaster(); update(); saveHash(); });
 $("bases").querySelectorAll("button").forEach(b => b.onclick = () => {
   BASE = b.dataset.b; markOn("bases", "b", BASE);
   baseLayers.light.setVisible(BASE === "light"); baseLayers.sat.setVisible(BASE === "sat");
@@ -913,8 +921,8 @@ $("grids").querySelectorAll("button").forEach(b => b.onclick = () => { setGrid(b
 $("regions").querySelectorAll("button").forEach(b => b.onclick = () => {
   if (b.dataset.r === "whole") { region = null; redrawCells(); update(); }
   setRegionMode(b.dataset.r); });
-$("all").onclick = () => { topTrans.forEach(([a, b]) => focus.set(a + "," + b, true)); focusChanged(); };
-$("none").onclick = () => { topTrans.forEach(([a, b]) => focus.set(a + "," + b, false)); focusChanged(); };
+$("all").onclick = () => { focus = new Map(); focusRest = true; focusChanged(); };
+$("none").onclick = () => { focus = new Map(); focusRest = false; focusChanged(); };
 $("ds").onchange = () => loadDataset($("ds").value, false).then(saveHash);
 $("ptoggle").onclick = () => {
   const c = document.body.classList.toggle("collapsed");
