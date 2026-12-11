@@ -10,102 +10,164 @@
 <script src="https://cdn.jsdelivr.net/npm/proj4@2.12.1/dist/proj4.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js"></script>
 <style>
-  :root { --ink: #191919; --ink2: #666666; --grid: #e7e7e7; --surface: #ffffff; --plane: #f9f9f9;
-          --focus: #191919; --muted: #c9c9c9; --accent: #257de0; }
+  :root { --ink: #191919; --ink2: #5f5f5f; --ink3: #8a8a8a; --grid: #e7e7e7; --surface: #ffffff; --plane: #f4f5f6;
+          --muted: #c9c9c9; --accent: #257de0; --panel: 470px; }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--plane); }
-  header { padding: 10px 16px 6px; background: var(--surface); border-bottom: 1px solid var(--grid); }
-  header h1 { font-size: 17px; margin: 0; font-weight: 600; }
-  header p { margin: 2px 0 0; color: var(--ink2); font-size: 12.5px; }
-  #bar { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; padding: 8px 16px; background: var(--surface);
-         border-bottom: 1px solid var(--grid); font-size: 13px; }
-  #bar label { color: var(--ink2); margin-right: 4px; }
-  #bar select, #bar button { font: inherit; padding: 3px 6px; border: 1px solid #c2c2c2; border-radius: 5px; background: #fff; }
-  #bar button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
-  #regionnote { color: var(--ink2); }
-  main { display: grid; grid-template-columns: minmax(0, 55%) minmax(0, 45%); height: calc(100vh - 104px); }
-  #map { position: relative; background: #eef2f5; }
-  .float { position: absolute; z-index: 5; background: rgba(255,255,255,.95); border-radius: 6px;
-           box-shadow: 0 1px 4px rgba(0,0,0,.18); font-size: 12.5px; }
-  #legend { left: 8px; bottom: 8px; padding: 7px 10px; max-height: 45%; overflow-y: auto; min-width: 180px; }
-  #legend .sw, .sw { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-right: 6px; vertical-align: -1px;
-                     box-shadow: inset 0 0 0 1px rgba(11,11,11,.12); }
-  #pixel { left: 48px; top: 8px; padding: 5px 9px; display: none; }
-  #mapopts { right: 8px; top: 8px; padding: 7px 10px; }
-  #mapopts label { display: block; }
-  aside { overflow-y: auto; padding: 4px 18px 30px; background: var(--surface); border-left: 1px solid var(--grid); }
-  h2 { font-size: 14.5px; margin: 18px 0 2px; font-weight: 600; }
-  .note { color: var(--ink2); font-size: 12.5px; margin: 2px 0 6px; }
+  html, body { height: 100%; }
+  body { margin: 0; font: 13.5px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--plane);
+         display: grid; grid-template-columns: minmax(0, 1fr) var(--panel); overflow: hidden; }
+  body.collapsed { grid-template-columns: minmax(0, 1fr) 0; }
+  #map { position: relative; height: 100vh; background: #e9edf0; }
+  .card { position: absolute; z-index: 5; background: rgba(255,255,255,.97); border-radius: 10px;
+          box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 6px 20px rgba(0,0,0,.10); }
+  #ctl { left: 12px; top: 12px; width: 330px; padding: 12px 14px 10px; max-height: calc(100vh - 24px); overflow-y: auto; }
+  #ctl h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: -.1px; }
+  #ctl .sub { color: var(--ink2); font-size: 12px; margin: 1px 0 8px; }
+  .row { margin: 9px 0 0; }
+  .lab { display: block; color: var(--ink2); font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px; margin-bottom: 4px; }
+  select { font: inherit; width: 100%; padding: 5px 7px; border: 1px solid #cfcfcf; border-radius: 6px; background: #fff; }
+  .seg { display: flex; border: 1px solid #cfcfcf; border-radius: 7px; overflow: hidden; }
+  .seg button { flex: 1; font: inherit; font-size: 12.5px; padding: 5px 4px; border: 0; border-right: 1px solid #e2e2e2; background: #fff; cursor: pointer; color: var(--ink); }
+  .seg button:last-child { border-right: 0; }
+  .seg button.on { background: var(--ink); color: #fff; }
+  .tog { display: flex; align-items: center; gap: 6px; margin: 3px 0; cursor: pointer; }
+  #yrs .val { font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .dual { position: relative; height: 24px; margin: 2px 0 0; }
+  .dual .track { position: absolute; left: 8px; right: 8px; top: 10px; height: 4px; background: #e2e2e2; border-radius: 2px; }
+  .dual .sel { position: absolute; top: 0; bottom: 0; background: var(--ink); border-radius: 2px; }
+  .dual input { position: absolute; left: 0; width: 100%; top: 3px; margin: 0; height: 18px; pointer-events: none;
+                -webkit-appearance: none; appearance: none; background: none; }
+  .dual input::-webkit-slider-thumb { pointer-events: auto; -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%;
+                                      background: #fff; border: 2px solid var(--ink); cursor: grab; }
+  .dual input::-moz-range-thumb { pointer-events: auto; width: 13px; height: 13px; border-radius: 50%; background: #fff;
+                                  border: 2px solid var(--ink); cursor: grab; }
+  .ticks { position: relative; height: 16px; margin: 0 8px; font-size: 10.5px; color: var(--ink3); }
+  .ticks span { position: absolute; transform: translateX(-50%); font-variant-numeric: tabular-nums; }
+  input[type=range].op { width: 100%; }
+  #status { color: var(--ink2); font-size: 11.5px; margin-top: 9px; border-top: 1px solid var(--grid); padding-top: 7px; }
+  #status .src { color: var(--ink3); }
+  #legend { right: 12px; bottom: 74px; padding: 8px 11px; max-height: 42vh; overflow-y: auto; width: 320px; font-size: 12px; }
+  #legend b { display: block; font-size: 11.5px; margin-bottom: 3px; cursor: pointer; }
+  #legend b:after { content: " ▾"; color: var(--ink3); }
+  #legend.min b:after { content: " ▸"; }
+  #legend.min b ~ * { display: none; }
+  #legend .grid2 { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; }
+  .sw { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-right: 6px; vertical-align: -1px;
+        box-shadow: inset 0 0 0 1px rgba(11,11,11,.14); flex: none; }
+  #hover { left: 50%; transform: translateX(-50%); top: 12px; padding: 5px 10px; display: none; font-size: 12px; white-space: nowrap; }
+  #busy { right: 12px; top: 12px; padding: 4px 10px; font-size: 12px; color: var(--ink2); display: none; }
+  #ptoggle { right: 12px; bottom: 34px; padding: 6px 11px; font: inherit; font-size: 12.5px; border: 0; cursor: pointer; }
+  /* popups above the floating cards; zoom buttons clear of the control card */
+  .ol-overlaycontainer-stopevent { z-index: 8; }
+  .ol-zoom { top: 46px; left: auto; right: 12px; }
+  #popup { position: relative; width: 340px; padding: 10px 12px; }
+  #popup:after { content: ""; position: absolute; left: 50%; bottom: -8px; margin-left: -8px; border: 8px solid transparent;
+                 border-bottom: 0; border-top-color: #fff; }
+  #popup .x { position: absolute; right: 8px; top: 4px; border: 0; background: none; font-size: 17px; cursor: pointer; color: var(--ink2); }
+  #popup h3 { margin: 0 18px 2px 0; font-size: 13px; font-weight: 650; }
+  #popup .meta { color: var(--ink2); font-size: 11.5px; }
+  .strip { display: flex; height: 22px; border-radius: 4px; overflow: hidden; margin: 7px 0 2px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+  .strip span { flex: 1; }
+  .strip span.nd { background: repeating-linear-gradient(45deg, #fff 0 3px, #e2e2e2 3px 6px); }
+  .stripyears { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--ink3); font-variant-numeric: tabular-nums; }
+  .ev { margin: 6px 0 0; padding: 0; list-style: none; font-size: 12px; max-height: 150px; overflow-y: auto; }
+  .ev li { padding: 2px 0; border-top: 1px solid var(--grid); }
+  .ev .yr { display: inline-block; width: 38px; color: var(--ink2); font-variant-numeric: tabular-nums; }
+  aside { height: 100vh; overflow-y: auto; padding: 6px 18px 40px; background: var(--surface); border-left: 1px solid var(--grid); }
+  body.collapsed aside { display: none; }
+  #regionnote { position: sticky; top: -6px; z-index: 2; background: #fff; padding: 10px 0 7px; margin: 0 0 4px;
+                border-bottom: 1px solid var(--grid); font-weight: 600; }
+  #regionnote .sm { color: var(--ink2); font-weight: normal; }
+  h2 { font-size: 14px; margin: 20px 0 2px; font-weight: 650; }
+  .note { color: var(--ink2); font-size: 12px; margin: 2px 0 6px; }
   table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
-  td, th { padding: 3px 5px; border-bottom: 1px solid var(--grid); text-align: left; font-weight: normal; }
-  th { color: var(--ink2); }
+  td, th { padding: 4px 5px; border-bottom: 1px solid var(--grid); text-align: left; font-weight: normal; vertical-align: middle; }
+  th { color: var(--ink2); font-size: 11.5px; }
   td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
-  tr.off td { color: #9c9c9c; }
-  .btns button { font: inherit; font-size: 12px; padding: 1px 7px; border: 1px solid #c2c2c2; border-radius: 4px; background: #fff; margin-right: 4px; }
+  tr.off td { color: #a0a0a0; }
+  td .only { visibility: hidden; font: inherit; font-size: 11px; border: 1px solid #cfcfcf; border-radius: 4px; background: #fff; padding: 0 5px; cursor: pointer; }
+  tr:hover td .only { visibility: visible; }
+  .chip { display: inline-flex; vertical-align: -2px; margin-right: 6px; border-radius: 3px; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+  .chip i { display: block; width: 10px; height: 12px; }
+  .btns button { font: inherit; font-size: 12px; padding: 2px 8px; border: 1px solid #cfcfcf; border-radius: 5px; background: #fff; margin-right: 4px; cursor: pointer; }
 </style>
 </head>
 <body>
-<header>
-  <h1>Land cover transitions on the SiB4 grid</h1>
-  <p id="source"></p>
-</header>
-<div id="bar">
-  <span><label for="ds">Dataset</label><select id="ds"></select></span>
-  <span><label for="y0">Period</label><select id="y0"></select> to <select id="y1"></select></span>
-  <span><label for="mode">Map</label><select id="mode">
-    <option value="trans">transitions, start to end</option>
-    <option value="start">class at start</option>
-    <option value="end">class at end</option>
-    <option value="ptype">path type, full record</option>
-    <option value="pyear">year of first change, full record</option>
-  </select></span>
-  <span><label>Region</label><button id="rwhole" class="on">whole dataset</button>
-    <button id="rbox">draw a box</button><button id="rcell">click cells</button></span>
-  <span id="regionnote"></span>
-</div>
-<main>
-  <div id="map">
-    <div id="pixel" class="float"></div>
-    <div id="mapopts" class="float">
-      <label><input type="checkbox" id="showstay"> show unchanged pixels</label>
-      <label><input type="checkbox" id="grid" checked> SiB4 0.5° cells</label>
+<div id="map">
+  <div id="ctl" class="card">
+    <h1>Land cover transitions</h1>
+    <div class="sub">Every map pixel and every number is a 30 m pixel, on the SiB4 0.5° grid.</div>
+    <div class="row"><span class="lab">Dataset</span><select id="ds"></select></div>
+    <div class="row" id="yrs"><span class="lab">Period</span>
+      <span class="val" id="y0lab"></span> <span style="color:var(--ink3)">to</span> <span class="val" id="y1lab"></span>
+      <div class="dual"><div class="track"><div class="sel" id="ysel"></div></div>
+        <input type="range" id="r0" min="0" step="1" aria-label="start year"><input type="range" id="r1" min="0" step="1" aria-label="end year"></div>
+      <div class="ticks" id="ticks"></div>
     </div>
-    <div id="legend" class="float"></div>
-    <div id="zoomnote" class="float" style="right:8px;bottom:26px;padding:5px 9px;"></div>
+    <div class="row"><span class="lab">Map shows</span>
+      <div class="seg" id="modes">
+        <button data-m="trans" class="on">Transitions</button><button data-m="start">Start class</button><button data-m="end">End class</button>
+      </div>
+      <div class="seg" id="pmodes" style="margin-top:4px">
+        <button data-m="ptype">Path type, full record</button><button data-m="pyear">Year of first change</button>
+      </div>
+    </div>
+    <div class="row">
+      <label class="tog"><input type="checkbox" id="showstay"> show unchanged pixels (light gray)</label>
+      <label class="tog"><input type="checkbox" id="grid" checked> SiB4 0.5° cells</label>
+    </div>
+    <div class="row"><span class="lab">Pixel opacity</span><input type="range" class="op" id="opacity" min="0" max="100" value="100"></div>
+    <div class="row"><span class="lab">Basemap</span>
+      <div class="seg" id="bases"><button data-b="light" class="on">Light</button><button data-b="sat">Satellite</button><button data-b="none">None</button></div>
+    </div>
+    <div class="row"><span class="lab">Region for the charts</span>
+      <div class="seg" id="regions"><button data-r="whole" class="on">Whole dataset</button><button data-r="box">Draw a box</button><button data-r="cell">Pick cells</button></div>
+    </div>
+    <div id="status"><div id="zoomnote"></div><div class="src" id="source"></div></div>
   </div>
-  <aside>
-    <h2>Transitions in focus</h2>
-    <p class="note">The largest class changes in the region and period. Checked transitions keep their
-      color (the class they change into) on the map and in the charts; unchecked ones turn gray.</p>
-    <div class="btns"><button id="all">check all</button><button id="none">uncheck all</button></div>
-    <table id="trans"></table>
-    <h2>Net change by class</h2>
-    <p class="note" id="netnote"></p>
-    <div id="net"></div>
-    <h2>Where the changed area went</h2>
-    <p class="note">Changed area only, start class (left) to end class (right). Hover a class to follow its
-      area in its own color.</p>
-    <div id="sankey"></div>
-    <h2>Class area through time</h2>
-    <p class="note" id="timenote"></p>
-    <div id="time"></div>
-    <div id="pathsec">
-      <h2>Pathways over the full record</h2>
-      <p class="note" id="pathnote"></p>
-      <div id="pathways"></div>
-      <h2>After the first change: back, staying, or moving on</h2>
-      <p class="note">Whole dataset. Share of pixels whose first change was A to B, by years since that change.</p>
-      <select id="pair"></select>
-      <div id="fate"></div>
-    </div>
-  </aside>
-</main>
+  <div id="legend" class="card"></div>
+  <div id="hover" class="card"></div>
+  <div id="busy" class="card">Drawing pixels…</div>
+  <button id="ptoggle" class="card">Hide charts ⟩</button>
+</div>
+<div style="display:none"><div id="popup" class="card"></div></div>
+<aside>
+  <div id="regionnote"></div>
+  <h2>Transitions in focus</h2>
+  <p class="note">The largest class changes in the region and period. Checked transitions keep the color of the class
+    they change into, on the map and in the charts; unchecked ones turn gray. Hover a row and press “only” to focus on it.</p>
+  <div class="btns"><button id="all">check all</button><button id="none">uncheck all</button></div>
+  <table id="trans"></table>
+  <h2>Net change by class</h2>
+  <p class="note" id="netnote"></p>
+  <div id="net"></div>
+  <h2>Pathways across the key years</h2>
+  <p class="note" id="stagenote"></p>
+  <div id="stages"></div>
+  <h2>Where the changed area went</h2>
+  <p class="note">Changed area only, start class (left) to end class (right). Hover a class to follow its area in its own color.</p>
+  <div id="sankey"></div>
+  <h2>Class area through time</h2>
+  <p class="note" id="timenote"></p>
+  <div id="time"></div>
+  <div id="pathsec">
+    <h2>Pixel pathways over the full record</h2>
+    <p class="note" id="pathnote"></p>
+    <div id="pathways"></div>
+    <h2>After the first change: back, staying, or moving on</h2>
+    <p class="note">Whole dataset. Share of pixels whose first change was A to B, by years since that change.</p>
+    <select id="pair"></select>
+    <div id="fate"></div>
+  </div>
+</aside>
 <script>
 const GRAY = "#c9c9c9", STAY = "#ececec";
 const TYPE_COLORS = ["rgba(0,0,0,0)", "#d9d9d9", "#f47230", "#257de0", "#6a4ce2"];
 const TYPE_NAMES = ["", "stable", "one change", "returned to first class", "moved on"];
 const seqBlue = ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"];
-let M, CELL_DATA = {}, FLOWS = null, map, view, rasterLayer, cellLayer, cellSource, dragBox;
+const DEFAULT_DS = "nalcms";
+let M, CELL_DATA = {}, FLOWS = null, map, view, rasterLayer, cellLayer, cellSource, dragBox, popup, baseLayers;
+let Y0, Y1, MODE = "trans", BASE = "light", OPACITY = 1, PROJ = "EPSG:3857";
 let region = null;             // null = whole dataset, else Set of cell indices
 let SHARE = null, SHARE_MAX = 1; // per cell: share of 30 m pixels in the checked transitions
 let regionMode = "whole", focus = new Map(), topTrans = [];
@@ -117,6 +179,17 @@ const ramp = (stops, t) => { const x = t * (stops.length - 1), i = Math.min(stop
   const a = parseInt(stops[i].slice(1), 16), b = parseInt(stops[i + 1].slice(1), 16);
   const ch = s => Math.round(((a >> s) & 255) + f * (((b >> s) & 255) - ((a >> s) & 255)));
   return `rgb(${ch(16)},${ch(8)},${ch(0)})`; };
+const chip = (a, b, on) => `<span class="chip"><i style="background:${on ? a : GRAY}"></i><i style="background:${on ? b : GRAY}"></i></span>`;
+
+// ---------------------------------------------------------------- state in the URL, so a view can be shared
+const HASH = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+function saveHash() {
+  if (!map) return;
+  const c = ol.proj.toLonLat(view.getCenter(), view.getProjection());
+  const q = new URLSearchParams({ds: M.id, y0: Y0, y1: Y1, mode: MODE, base: BASE,
+    z: view.getZoom().toFixed(2), lon: c[0].toFixed(4), lat: c[1].toFixed(4)});
+  history.replaceState(null, "", "#" + q);
+}
 
 // ---------------------------------------------------------------- data
 async function getJSON(url) {  // per-cell files are stored gzipped
@@ -124,30 +197,29 @@ async function getJSON(url) {  // per-cell files are stored gzipped
   if (!url.endsWith(".gz")) return r.json();
   return new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).json();
 }
-async function loadDataset(id) {
+async function loadDataset(id, fromHash) {
   M = await getJSON(`data/${id}/meta.json`);
   CELL_DATA = {};
   FLOWS = M.flows_file ? await getJSON(M.flows_file) : null;
-  $("source").textContent = `${M.title} (doi:${M.doi}). Every number and every map pixel is a 30 m pixel; ` +
-    `nothing is resampled. Zoomed out, the map shows SiB4 0.5° cells.`;
+  const doi = /^10\./.test(M.doi) ? ` doi:${M.doi}` : "";
+  $("source").textContent = `${M.title}.${doi}`;
   const ky = M.key_years;
-  $("y0").innerHTML = ky.slice(0, -1).map(y => `<option>${y}</option>`).join("");
-  $("y1").innerHTML = ky.slice(1).map(y => `<option>${y}</option>`).join("");
-  $("y0").value = ky[0]; $("y1").value = ky[ky.length - 1];
+  Y0 = ky[0]; Y1 = ky[ky.length - 1];
+  if (fromHash && ky.includes(+HASH.y0) && ky.includes(+HASH.y1) && +HASH.y0 < +HASH.y1) { Y0 = +HASH.y0; Y1 = +HASH.y1; }
+  setupYears();
   const hasPath = !!(M.layers30 && M.layers30.pathtype);
-  for (const o of $("mode").options) if (o.value === "ptype" || o.value === "pyear") o.disabled = !hasPath;
-  if (!hasPath && ($("mode").value === "ptype" || $("mode").value === "pyear")) $("mode").value = "trans";
+  $("pmodes").style.display = hasPath ? "" : "none";
+  if (!hasPath && (MODE === "ptype" || MODE === "pyear")) MODE = "trans";
+  if (fromHash && ["trans", "start", "end"].includes(HASH.mode)) MODE = HASH.mode;
+  markOn("modes", "m", MODE); markOn("pmodes", "m", MODE);
   $("pathsec").style.display = FLOWS ? "" : "none";
-  setupMap();
+  $("pair").innerHTML = "";
+  setupMap(fromHash);
   region = null; setRegionMode("whole");
   focus = new Map();
   await update();
 }
-
-function period() {
-  const s = +$("y0").value, e = +$("y1").value;
-  return M.periods.find(p => p.start === s && p.end === e);
-}
+function period(a, b) { return M.periods.find(p => p.start === a && p.end === b); }
 async function cellPeriod(p) {
   if (!CELL_DATA[p.file]) CELL_DATA[p.file] = await getJSON(p.file);
   return CELL_DATA[p.file];
@@ -158,6 +230,37 @@ async function regionMatrix(p) {
   const per = await cellPeriod(p);
   for (const c of region) for (const [a, b, v] of per[c]) m[a][b] += v;
   return m;
+}
+
+// ---------------------------------------------------------------- controls
+function markOn(id, key, val) { $(id).querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset[key] === val)); }
+function setupYears() {
+  const ky = M.key_years, n = ky.length - 1;
+  for (const r of [$("r0"), $("r1")]) r.max = n;
+  $("r0").value = ky.indexOf(Y0); $("r1").value = ky.indexOf(Y1);
+  $("ticks").innerHTML = ky.map((y, i) => `<span style="left:${100 * i / n}%">${y}</span>`).join("");
+  showYears();
+}
+function showYears() {
+  const ky = M.key_years, n = ky.length - 1, i0 = +$("r0").value, i1 = +$("r1").value;
+  $("y0lab").textContent = ky[i0]; $("y1lab").textContent = ky[i1];
+  $("ysel").style.left = `${100 * i0 / n}%`; $("ysel").style.right = `${100 - 100 * i1 / n}%`;
+}
+function onYearInput(e) {
+  const n = M.key_years.length - 1;
+  let i0 = +$("r0").value, i1 = +$("r1").value;
+  if (i0 >= i1) {  // the moved handle pushes the other one along
+    if (e.target.id === "r0") { if (i0 === n) i0 = n - 1; i1 = i0 + 1; } else { if (i1 === 0) i1 = 1; i0 = i1 - 1; }
+    $("r0").value = i0; $("r1").value = i1;
+  }
+  // the start handle must stay grabbable when both sit at the right end
+  $("r0").style.zIndex = i0 === n - 1 && i1 === n ? 3 : 1;
+  showYears();
+}
+function onYearChange() {
+  const ky = M.key_years, y0 = ky[+$("r0").value], y1 = ky[+$("r1").value];
+  if (y0 === Y0 && y1 === Y1) return;
+  Y0 = y0; Y1 = y1; closePopup(); setRaster(); update(); saveHash();
 }
 
 // ---------------------------------------------------------------- map
@@ -182,83 +285,99 @@ function bandIndex(n) {  // class index of band n: the class code, with the noda
   return ["case", ["==", ["band", n], M.classes[0].code], 0, ["band", n]];
 }
 function setStyle() {
-  const mode = $("mode").value;
   cellLayer && cellLayer.changed();
-  drawLegend();
-  if (M.map === "ee") { setRaster(); return; }
-  if (!rasterLayer) return;
-  if (mode === "trans") rasterLayer.setStyle({color: ["palette", ["+", ["*", bandIndex(1), 32], bandIndex(2)], transPalette()]});
-  else if (mode === "start") rasterLayer.setStyle({color: ["palette", bandIndex(1), classPalette()]});
-  else if (mode === "end") rasterLayer.setStyle({color: ["palette", bandIndex(2), classPalette()]});
-  else {
-    const pal = ["rgba(0,0,0,0)", $("showstay").checked ? "#d9d9d9" : "rgba(0,0,0,0)"];
-    for (let t = 0; t < 3; t++) for (let y = 0; y < 30; y++) pal.push(mode === "ptype" ? TYPE_COLORS[t + 2] : ramp(seqBlue, y / 29));
-    rasterLayer.setStyle({color: ["palette", ["band", 1], pal]});
+  if (M.map !== "ee" && rasterLayer) {
+    if (MODE === "trans") rasterLayer.setStyle({color: ["palette", ["+", ["*", bandIndex(1), 32], bandIndex(2)], transPalette()]});
+    else if (MODE === "start") rasterLayer.setStyle({color: ["palette", bandIndex(1), classPalette()]});
+    else if (MODE === "end") rasterLayer.setStyle({color: ["palette", bandIndex(2), classPalette()]});
+    else {
+      const pal = ["rgba(0,0,0,0)", $("showstay").checked ? "#d9d9d9" : "rgba(0,0,0,0)"];
+      for (let t = 0; t < 3; t++) for (let y = 0; y < 30; y++) pal.push(MODE === "ptype" ? TYPE_COLORS[t + 2] : ramp(seqBlue, y / 29));
+      rasterLayer.setStyle({color: ["palette", ["band", 1], pal]});
+    }
   }
   drawLegend();
 }
-// Pixels are drawn only from native 30 m files without overviews, and only when zoomed in
-// far enough that the map shows them one by one; zoomed out, SiB4 cells show the share of
-// their 30 m pixels in the checked transitions.
-// Draw pixels only when each 30 m pixel covers at least one device pixel.
+// COG datasets: pixels come only from native 30 m files without overviews, drawn when each 30 m pixel
+// covers at least one device pixel; zoomed out, SiB4 cells show the share of their pixels in the checked
+// transitions. Earth Engine datasets: pixels at every zoom (SAMPLE pyramids: real pixels, never a majority).
 const PIXEL_ZOOM_M = 30 * Math.max(1, window.devicePixelRatio || 1);
-let eeRequest = 0;
-async function setRaster() {
-  const mode = $("mode").value;
+let pending = 0;
+function trackTiles(src) {
+  src.on("tileloadstart", () => { pending++; $("busy").style.display = "block"; });
+  const done = () => { pending = Math.max(0, pending - 1); if (!pending) $("busy").style.display = "none"; };
+  src.on("tileloadend", done);
+  src.on("tileloaderror", () => { done(); $("zoomnote").textContent = "Some map tiles failed to draw; pan or zoom to retry."; });
+}
+function setRaster() {
+  if (rasterLayer) { map.removeLayer(rasterLayer); rasterLayer.dispose(); rasterLayer = null; }
+  pending = 0; $("busy").style.display = "none";
   if (M.map === "ee") {
-    // Earth Engine draws the tiles from the 30 m classes at every zoom (SAMPLE pyramids).
     const off = [...focus.entries()].filter(([, on]) => !on).map(([k]) => {
       const [a, b] = k.split(",").map(Number); return `${cls(a).code}-${cls(b).code}`; }).join(",");
-    const q = new URLSearchParams({ds: M.id, y0: $("y0").value, y1: $("y1").value,
-      mode: mode === "start" || mode === "end" ? mode : "trans", off, stay: $("showstay").checked ? "1" : "0"});
-    const n = ++eeRequest;
-    const r = await (await fetch(`${M.tile_service}/map?${q}`)).json();
-    if (n !== eeRequest) return;   // a newer request superseded this one
-    if (rasterLayer) { map.removeLayer(rasterLayer); rasterLayer.dispose(); }
-    rasterLayer = new ol.layer.Tile({source: new ol.source.XYZ({url: r.url, maxZoom: 13})});
-    map.getLayers().insertAt(1, rasterLayer);
+    const q = new URLSearchParams({ds: M.id, y0: Y0, y1: Y1, mode: MODE, off, stay: $("showstay").checked ? "1" : "0"});
+    const src = new ol.source.XYZ({url: `${M.tile_service}/tile/{z}/{x}/{y}.png?${q}`, maxZoom: 13, crossOrigin: "anonymous", transition: 0});
+    trackTiles(src);
+    rasterLayer = new ol.layer.Tile({source: src, opacity: OPACITY});
+    map.getLayers().insertAt(2, rasterLayer);
     drawLegend(); zoomNote();
     return;
   }
-  if (rasterLayer) { map.removeLayer(rasterLayer); rasterLayer.dispose(); rasterLayer = null; }
   const L = M.layers30;
   if (L) {
-    const sources = mode === "ptype" || mode === "pyear" ? [{url: L.pathtype}]
-      : [{url: L.class[$("y0").value]}, {url: L.class[$("y1").value]}];
-    rasterLayer = new ol.layer.WebGLTile({maxResolution: PIXEL_ZOOM_M,
+    const sources = MODE === "ptype" || MODE === "pyear" ? [{url: L.pathtype}] : [{url: L.class[Y0]}, {url: L.class[Y1]}];
+    rasterLayer = new ol.layer.WebGLTile({maxResolution: PIXEL_ZOOM_M, opacity: OPACITY,
       source: new ol.source.GeoTIFF({sources, normalize: false, interpolate: false, projection: "DS"})});
-    map.getLayers().insertAt(1, rasterLayer);
+    map.getLayers().insertAt(2, rasterLayer);
   }
   setStyle();
   zoomNote();
 }
 function zoomNote() {
-  const z = $("zoomnote"), res = map.getView().getResolution();
-  if (M.map === "ee") { z.textContent = "Pixels drawn by Earth Engine from the 30 m data; zoomed out, a sample of real pixels."; return; }
-  if (!M.layers30) z.textContent = "Map shows SiB4 cells only: the 30 m pixel files are not hosted yet.";
+  const z = $("zoomnote"), res = view.getResolution();
+  if (M.map === "ee") z.textContent = "Pixels drawn by Earth Engine from the 30 m data; zoomed out, a sample of real pixels (never a majority class). Click a pixel for its history.";
+  else if (!M.layers30) z.textContent = "This dataset's 30 m pixels are not on the map yet; cells show the share of their pixels in the checked transitions.";
   else z.textContent = res > PIXEL_ZOOM_M ? "Zoom in to see the 30 m pixels." : "Showing 30 m pixels.";
 }
-function setupMap() {
+function setupBasemaps() {
+  baseLayers = {
+    light: new ol.layer.Tile({source: new ol.source.XYZ({url: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+      attributions: "Basemap © Esri, HERE, Garmin, © OpenStreetMap contributors", maxZoom: 16, crossOrigin: "anonymous"})}),
+    sat: new ol.layer.Tile({source: new ol.source.XYZ({url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      attributions: "Imagery © Esri, Maxar, Earthstar Geographics", maxZoom: 18, crossOrigin: "anonymous"})})};
+  baseLayers.light.setVisible(BASE === "light"); baseLayers.sat.setVisible(BASE === "sat");
+  return [baseLayers.light, baseLayers.sat];
+}
+function setupMap(fromHash) {
+  // Earth Engine tiles are web Mercator, so the view is too; COG datasets keep their own projection.
   if (M.map === "ee") {
-    proj4.defs("DS", "+proj=merc +a=6378137 +b=6378137 +lat_ts=0 +lon_0=0 +x_0=0 +y_0=0 +k=1 +units=m +nadgrids=@null +no_defs");
-    M.extent = ol.proj.transformExtent(M.extent_lonlat, "EPSG:4326", "EPSG:3857");
-  } else proj4.defs("DS", M.proj4);
-  ol.proj.proj4.register(proj4);
-  const e = M.extent, pad = 0.6 * Math.max(e[2] - e[0], e[3] - e[1]);
-  ol.proj.get("DS").setExtent([e[0] - pad, e[1] - pad, e[2] + pad, e[3] + pad]);
-  view = new ol.View({projection: "DS"});
+    PROJ = "EPSG:3857";
+    // Open on the mainland: Mercator stretches the far north and the Aleutians reach the dateline.
+    const [w, s, e, n] = M.extent_lonlat;
+    M.extent = ol.proj.transformExtent([Math.max(w, -170), s, e, Math.min(n, 72)], "EPSG:4326", PROJ);
+  } else {
+    PROJ = "DS";
+    proj4.defs("DS", M.proj4);
+    ol.proj.proj4.register(proj4);
+    const e = M.extent, pad = 0.6 * Math.max(e[2] - e[0], e[3] - e[1]);
+    ol.proj.get("DS").setExtent([e[0] - pad, e[1] - pad, e[2] + pad, e[3] + pad]);
+  }
+  view = new ol.View({projection: PROJ, maxZoom: 19});
   if (!map) {
-    map = new ol.Map({target: "map", view, layers: [new ol.layer.Tile({source: new ol.source.OSM(), opacity: 0.55})]});
+    popup = new ol.Overlay({element: $("popup"), positioning: "bottom-center", offset: [0, -12], autoPan: {animation: {duration: 200}}});
+    map = new ol.Map({target: "map", view, layers: setupBasemaps(), overlays: [popup],
+                      controls: ol.control.defaults.defaults({attributionOptions: {collapsible: true}})});
     map.on("pointermove", onHover);
-    map.on("moveend", () => { zoomNote(); drawLegend(); cellLayer && cellLayer.changed(); });
+    map.on("moveend", () => { zoomNote(); drawLegend(); cellLayer && cellLayer.changed(); saveHash(); });
     map.on("singleclick", onClick);
   } else map.setView(view);
+  closePopup();
   cellSource = new ol.source.Vector();
   const h = M.cells.half;
   M.cells.lat.forEach((lat, i) => {
     const lon = M.cells.lon[i];
     const f = new ol.Feature(new ol.geom.Polygon([[[lon - h, lat - h], [lon + h, lat - h], [lon + h, lat + h],
-                                                  [lon - h, lat + h], [lon - h, lat - h]]]).transform("EPSG:4326", "DS"));
+                                                  [lon - h, lat + h], [lon - h, lat - h]]]).transform("EPSG:4326", PROJ));
     f.set("i", i);
     cellSource.addFeature(f);
   });
@@ -267,11 +386,14 @@ function setupMap() {
     const i = f.get("i"), on = region && region.has(i);
     const share = SHARE ? SHARE[i] : 0, showFill = M.map !== "ee" && !(rasterLayer && res <= PIXEL_ZOOM_M);
     const fill = showFill && share > 0 ? ramp(seqBlue, Math.min(1, share / SHARE_MAX)) : "rgba(255,255,255,0.01)";
+    const edge = BASE === "sat" ? "rgba(255,255,255,0.35)" : "rgba(60,60,60,0.22)";
     return new ol.style.Style({fill: new ol.style.Fill({color: fill}),
-      stroke: new ol.style.Stroke({color: on ? "#191919" : "rgba(60,60,60,0.25)", width: on ? 1.8 : 0.5})}); }});
+      stroke: new ol.style.Stroke({color: on ? (BASE === "sat" ? "#ffffff" : "#191919") : edge, width: on ? 2 : 0.5})}); }});
   map.addLayer(cellLayer);
   cellLayer.setVisible($("grid").checked);
-  view.fit(M.extent, {padding: [20, 20, 20, 20]});
+  if (fromHash && HASH.z && HASH.lon && HASH.lat) {
+    view.setCenter(ol.proj.fromLonLat([+HASH.lon, +HASH.lat], PROJ)); view.setZoom(+HASH.z);
+  } else view.fit(M.extent, {size: map.getSize(), padding: [20, 20, 20, 360]});
   setRaster();
   if (dragBox) map.removeInteraction(dragBox);
   dragBox = new ol.interaction.DragBox({condition: () => regionMode === "box"});
@@ -279,103 +401,156 @@ function setupMap() {
     const g = dragBox.getGeometry();
     region = new Set(cellSource.getFeatures().filter(f => g.intersectsCoordinate(ol.extent.getCenter(f.getGeometry().getExtent())))
                      .map(f => f.get("i")));
+    if (!region.size) region = null;
     cellLayer.changed(); update();
   });
   map.addInteraction(dragBox);
 }
 function setRegionMode(m) {
   regionMode = m;
-  ["rwhole", "rbox", "rcell"].forEach(id => $(id).classList.toggle("on", id === {whole: "rwhole", box: "rbox", cell: "rcell"}[m]));
+  markOn("regions", "r", m);
   map.getInteractions().forEach(i => { if (i instanceof ol.interaction.DragPan) i.setActive(m !== "box"); });
+  map.getTargetElement().style.cursor = m === "box" ? "crosshair" : "";
 }
+function closePopup() { if (popup) popup.setPosition(undefined); }
 function onClick(e) {
-  if (regionMode !== "cell") return;
-  map.forEachFeatureAtPixel(e.pixel, f => {
-    const i = f.get("i");
-    if (!region) region = new Set();
-    region.has(i) ? region.delete(i) : region.add(i);
-    if (!region.size) region = null;
-    return true;
-  }, {layerFilter: l => l === cellLayer});
-  cellLayer.changed(); update();
+  if (regionMode === "cell") {
+    map.forEachFeatureAtPixel(e.pixel, f => {
+      const i = f.get("i");
+      if (!region) region = new Set();
+      region.has(i) ? region.delete(i) : region.add(i);
+      if (!region.size) region = null;
+      return true;
+    }, {layerFilter: l => l === cellLayer});
+    cellLayer.changed(); update();
+    return;
+  }
+  if (regionMode === "box") return;
+  if (M.map === "ee") pixelHistory(e.coordinate);
+  else if (rasterLayer && view.getResolution() <= PIXEL_ZOOM_M) pixelPair(e);
+}
+// Click a pixel: its class in every year of the source, read from Earth Engine at the native 30 m grid.
+let historyRequest = 0;
+async function pixelHistory(coord) {
+  const [lon, lat] = ol.proj.toLonLat(coord, PROJ);
+  const where = `${Math.abs(lat).toFixed(4)}° ${lat >= 0 ? "N" : "S"}, ${Math.abs(lon).toFixed(4)}° ${lon >= 0 ? "E" : "W"}`;
+  $("popup").innerHTML = `<button class="x" title="close">×</button><h3>30 m pixel</h3><div class="meta">${where} · reading its history…</div>`;
+  $("popup").querySelector(".x").onclick = closePopup;
+  popup.setPosition(coord);
+  const n = ++historyRequest;
+  const r = await fetch(`${M.tile_service}/pixel?${new URLSearchParams({ds: M.id, lon, lat})}`);
+  if (n !== historyRequest) return;
+  if (!r.ok) { $("popup").querySelector(".meta").textContent = `${where} · history unavailable (HTTP ${r.status})`; return; }
+  const h = await r.json();
+  const byCode = new Map(M.classes.map(c => [c.code, c])), nd = M.classes[0].code;
+  const info = v => v === null || v === nd ? {label: "no data", color: null} : byCode.get(v) || {label: `class ${v}`, color: "#9c9c9c"};
+  const strip = h.codes.map((v, k) => { const c = info(v);
+    return `<span ${c.color ? `style="background:${c.color}"` : 'class="nd"'} title="${h.years[k]}: ${c.label}"></span>`; }).join("");
+  const ev = [];
+  for (let k = 1; k < h.codes.length; k++) if (h.codes[k] !== h.codes[k - 1])
+    ev.push(`<li><span class="yr">${h.years[k]}</span>${info(h.codes[k - 1]).label} → <b>${info(h.codes[k]).label}</b></li>`);
+  const first = info(h.codes[0]).label, span = `${h.years[0]}–${h.years[h.years.length - 1]}`;
+  const summary = ev.length ? `${ev.length} change${ev.length > 1 ? "s" : ""}, ${span}` : `${first} in every year, ${span}`;
+  $("popup").innerHTML = `<button class="x" title="close">×</button><h3>${summary}</h3><div class="meta">${where} · 30 m pixel</div>` +
+    `<div class="strip">${strip}</div><div class="stripyears"><span>${h.years[0]}</span><span>${h.years[h.years.length - 1]}</span></div>` +
+    (ev.length ? `<ul class="ev"><li><span class="yr">${h.years[0]}</span>${first}</li>${ev.join("")}</ul>` : "");
+  $("popup").querySelector(".x").onclick = closePopup;
+}
+function pixelPair(e) {
+  const d = rasterLayer.getData(e.pixel);
+  if (!d) return;
+  const ix = v => v === M.classes[0].code ? 0 : v, a = ix(d[0]), b = ix(d[1]);
+  if (MODE === "ptype" || MODE === "pyear" || !a || !b) return;
+  $("popup").innerHTML = `<button class="x" title="close">×</button><h3>${a === b ? "Unchanged" : "Changed"}, ${Y0}–${Y1}</h3>` +
+    `<ul class="ev"><li><span class="yr">${Y0}</span>${cls(a).label}</li><li><span class="yr">${Y1}</span><b>${cls(b).label}</b></li></ul>`;
+  $("popup").querySelector(".x").onclick = closePopup;
+  popup.setPosition(e.coordinate);
 }
 function onHover(e) {
-  const px = $("pixel");
-  if (!rasterLayer || M.map === "ee" || map.getView().getResolution() > PIXEL_ZOOM_M) {
-    let t = "";
-    map.forEachFeatureAtPixel(e.pixel, f => { const i = f.get("i");
-      t = `SiB4 cell ${M.cells.lat[i]}° N, ${-M.cells.lon[i]}° W: ${(100 * (SHARE ? SHARE[i] : 0)).toFixed(2)}% of 30 m pixels in the checked transitions`;
-      return true; }, {layerFilter: l => l === cellLayer});
-    px.style.display = t ? "block" : "none"; px.textContent = t; return;
-  }
-  const d = rasterLayer.getData(e.pixel);
-  if (!d) { px.style.display = "none"; return; }
-  const mode = $("mode").value, nd = M.classes[0].code, ix = v => v === nd ? 0 : v;
+  if (e.dragging) return;
+  const px = $("hover");
   let t = "";
-  if (mode === "ptype" || mode === "pyear") {
-    const c = d[0];
-    t = !c ? "" : c === 1 ? "stable over the full record" :
-      `${TYPE_NAMES[Math.floor((c - 2) / 30) + 2]}, first change ${M.years[0] + 1 + (c - 2) % 30}`;
+  if (M.map === "ee" || !rasterLayer || view.getResolution() > PIXEL_ZOOM_M) {
+    if (regionMode === "cell" || M.map !== "ee") map.forEachFeatureAtPixel(e.pixel, f => { const i = f.get("i");
+      t = `SiB4 cell ${M.cells.lat[i]}° N, ${-M.cells.lon[i]}° W: ${(100 * (SHARE ? SHARE[i] : 0)).toFixed(2)}% of its 30 m pixels in the checked transitions`;
+      return true; }, {layerFilter: l => l === cellLayer});
   } else {
-    const a = ix(d[0]), b = ix(d[1]);
-    if (a && b) t = a === b ? `${cls(a).label}, unchanged ${$("y0").value}-${$("y1").value}` :
-      `${cls(a).label} (${$("y0").value}) → ${cls(b).label} (${$("y1").value})`;
+    const d = rasterLayer.getData(e.pixel);
+    if (d) {
+      const ix = v => v === M.classes[0].code ? 0 : v;
+      if (MODE === "ptype" || MODE === "pyear") {
+        const c = d[0];
+        t = !c ? "" : c === 1 ? "stable over the full record" :
+          `${TYPE_NAMES[Math.floor((c - 2) / 30) + 2]}, first change ${M.years[0] + 1 + (c - 2) % 30}`;
+      } else {
+        const a = ix(d[0]), b = ix(d[1]);
+        if (a && b) t = a === b ? `${cls(a).label}, unchanged ${Y0}–${Y1}` : `${cls(a).label} (${Y0}) → ${cls(b).label} (${Y1})`;
+      }
+    }
   }
   px.style.display = t ? "block" : "none"; px.textContent = t;
 }
 function drawLegend() {
-  const mode = $("mode").value, lg = $("legend");
-  if (!rasterLayer || (M.map !== "ee" && map.getView().getResolution() > PIXEL_ZOOM_M)) {
-    lg.innerHTML = `<b>SiB4 cells: share of 30 m pixels<br>in the checked transitions, ${$("y0").value}-${$("y1").value}</b>` +
+  const lg = $("legend");
+  const pixelsShown = rasterLayer && (M.map === "ee" || view.getResolution() <= PIXEL_ZOOM_M);
+  if (!pixelsShown) {
+    lg.innerHTML = `<b>SiB4 cells: share of their 30 m pixels in the checked transitions, ${Y0}–${Y1}</b>` +
       `<div style="height:10px;border-radius:2px;background:linear-gradient(to right,${seqBlue.join(",")})"></div>` +
       `<div>0%<span style="float:right">${(100 * SHARE_MAX).toFixed(1)}% or more</span></div>`;
     return;
   }
-  if (mode === "ptype") { lg.innerHTML = "<b>Path type, " + M.years[0] + "-" + M.years[M.years.length - 1] + "</b>" +
+  if (MODE === "ptype") { lg.innerHTML = `<b>Path type, ${M.years[0]}–${M.years[M.years.length - 1]}</b>` +
     [2, 3, 4].map(t => `<div><span class="sw" style="background:${TYPE_COLORS[t]}"></span>${TYPE_NAMES[t]}</div>`).join(""); return; }
-  if (mode === "pyear") { lg.innerHTML = `<b>Year of first change</b><div style="height:10px;border-radius:2px;background:linear-gradient(to right,${seqBlue.join(",")})"></div>` +
+  if (MODE === "pyear") { lg.innerHTML = `<b>Year of first change</b><div style="height:10px;border-radius:2px;background:linear-gradient(to right,${seqBlue.join(",")})"></div>` +
     `<div>${M.years[0] + 1}<span style="float:right">${M.years[M.years.length - 1]}</span></div>`; return; }
-  const title = mode === "trans" ? "Changed into (end class)" : `Class in ${mode === "start" ? $("y0").value : $("y1").value}`;
-  let fam = null, h = `<b>${title}</b>`;
-  M.classes.forEach((c, i) => { if (!i) return;
-    if (c.family !== fam) { fam = c.family; }
-    h += `<div><span class="sw" style="background:${c.color}"></span>${c.label}</div>`; });
-  if (mode === "trans") h += `<div><span class="sw" style="background:${GRAY}"></span>unchecked transitions</div>`;
+  const title = MODE === "trans" ? `Pixels that changed ${Y0}–${Y1}, colored by the class they changed into` : `Class in ${MODE === "start" ? Y0 : Y1}`;
+  let h = `<b>${title}</b><div class="grid2">`;
+  M.classes.forEach((c, i) => { if (i) h += `<div><span class="sw" style="background:${c.color}"></span>${c.label}</div>`; });
+  h += "</div>";
+  if (MODE === "trans") h += `<div style="margin-top:3px"><span class="sw" style="background:${GRAY}"></span>unchecked transitions` +
+    ($("showstay").checked ? `<span class="sw" style="background:${STAY};margin-left:12px"></span>unchanged` : "") + "</div>";
   lg.innerHTML = h;
 }
+// Click the legend title to fold it away.
+$("legend").addEventListener("click", e => { if (e.target.tagName === "B") $("legend").classList.toggle("min"); });
 
 // ---------------------------------------------------------------- panel
+let updating = 0;
 async function update() {
-  const p = period(), m = await regionMatrix(p), K = M.classes.length;
+  const n = ++updating;
+  const p = period(Y0, Y1), m = await regionMatrix(p), K = M.classes.length;
+  if (n !== updating) return;
   let total = 0; m.forEach(r => r.forEach(v => total += v));
-  $("regionnote").textContent = region ? `${region.size} SiB4 cells, ${fmt(total)} km²` : `whole dataset, ${fmt(total)} km²`;
-  // transitions list
+  $("regionnote").innerHTML = `${region ? `${region.size} SiB4 cells` : "Whole dataset"}, ${Y0}–${Y1} <span class="sm">· ${fmt(total)} km²</span>`;
   const all = [];
   for (let a = 1; a < K; a++) for (let b = 1; b < K; b++) if (a !== b && m[a][b] > 0) all.push([a, b, m[a][b]]);
   all.sort((x, y) => y[2] - x[2]);
   topTrans = all.slice(0, 12);
   const rowSum = m.map(r => r.reduce((s, v) => s + v, 0));
   for (const [a, b] of topTrans) if (!focus.has(a + "," + b)) focus.set(a + "," + b, true);
-  $("trans").innerHTML = "<tr><th></th><th>from → to</th><th class='n'>km²</th><th class='n'>% of from class</th></tr>" +
+  $("trans").innerHTML = "<tr><th></th><th>from → to</th><th class='n'>km²</th><th class='n'>% of from class</th><th></th></tr>" +
     topTrans.map(([a, b, v]) => { const k = a + "," + b, on = focus.get(k);
       return `<tr class="${on ? "" : "off"}"><td><input type="checkbox" data-k="${k}" ${on ? "checked" : ""}></td>` +
-        `<td><span class="sw" style="background:${on ? cls(a).color : GRAY}"></span>${cls(a).label} → ` +
-        `<span class="sw" style="background:${on ? cls(b).color : GRAY}"></span>${cls(b).label}</td>` +
-        `<td class="n">${fmt(v)}</td><td class="n">${(100 * v / rowSum[a]).toFixed(1)}</td></tr>`; }).join("");
-  $("trans").querySelectorAll("input").forEach(c => c.addEventListener("change", () => {
-    focus.set(c.dataset.k, c.checked); refresh(); }));
+        `<td>${chip(cls(a).color, cls(b).color, on)}${cls(a).label} → ${cls(b).label}</td>` +
+        `<td class="n">${fmt(v)}</td><td class="n">${(100 * v / rowSum[a]).toFixed(1)}</td>` +
+        `<td><button class="only" data-k="${k}">only</button></td></tr>`; }).join("");
+  $("trans").querySelectorAll("input").forEach(c => c.addEventListener("change", () => { focus.set(c.dataset.k, c.checked); focusChanged(); }));
+  $("trans").querySelectorAll(".only").forEach(c => c.addEventListener("click", () => {
+    topTrans.forEach(([a, b]) => focus.set(a + "," + b, a + "," + b === c.dataset.k)); focusChanged(); }));
   const per = await cellPeriod(p);
+  if (n !== updating) return;
   SHARE = per.map(cell => { let tot = 0, hit = 0;
     for (const [a, b, v] of cell) { if (a && b) { tot += v; if (a !== b && inFocus(a, b) && focus.has(a + "," + b)) hit += v; } }
     return tot ? hit / tot : 0; });
   const sorted = SHARE.filter(v => v > 0).sort((x, y) => x - y);
   SHARE_MAX = sorted.length ? Math.max(1e-4, sorted[Math.floor(0.95 * (sorted.length - 1))]) : 1;
   setStyle();
-  drawNet(m); drawSankey(m); drawTime(); drawPathways(); drawFate();
+  drawNet(m); await drawStages(); drawSankey(m); await drawTime(); drawPathways(); drawFate();
 }
-function refresh() { update(); }
+function focusChanged() { if (M.map === "ee") setRaster(); update(); }
 function inFocus(a, b) { const k = a + "," + b; return !focus.has(k) || focus.get(k); }
 
+// Net change per class, largest net gain at the top and largest net loss at the bottom.
 function drawNet(m) {
   const K = M.classes.length, rows = [];
   for (let c = 1; c < K; c++) {
@@ -383,10 +558,9 @@ function drawNet(m) {
     for (let o = 0; o < K; o++) { start += m[c][o]; if (o !== c && o > 0) { gain += m[o][c]; loss += m[c][o]; } }
     if (gain + loss > 0) rows.push({c, gain, loss, net: gain - loss, start});
   }
-  rows.reverse();
+  rows.sort((a, b) => a.net - b.net);   // Plotly draws the first row at the bottom
   const y = rows.map(r => cls(r.c).label), col = rows.map(r => cls(r.c).color);
-  $("netnote").textContent = `${$("y0").value} to ${$("y1").value}. Bars: area gained (right) and lost (left); ` +
-    `the black tick is the net change.`;
+  $("netnote").textContent = `${Y0} to ${Y1}, sorted by net change. Bars: area gained (right) and lost (left); the black tick is the net change.`;
   Plotly.newPlot("net", [
     {type: "bar", orientation: "h", y, x: rows.map(r => r.gain), name: "gained", marker: {color: col, line: {color: "#fff", width: 1}},
      hovertemplate: "%{y}: +%{x:.1f} km² gained<extra></extra>"},
@@ -394,9 +568,9 @@ function drawNet(m) {
      hovertemplate: "%{y}: %{x:.1f} km² lost<extra></extra>"},
     {type: "scatter", mode: "markers", y, x: rows.map(r => r.net), name: "net", marker: {symbol: "line-ns-open", size: 14, color: "#191919", line: {width: 2.5}},
      customdata: rows.map(r => 100 * r.net / r.start), hovertemplate: "%{y}: net %{x:+.1f} km² (%{customdata:+.1f}% of start area)<extra></extra>"}],
-    {barmode: "overlay", height: 34 + 24 * rows.length, margin: {l: 150, r: 20, t: 6, b: 34}, showlegend: false,
+    {barmode: "overlay", height: 34 + 24 * rows.length, margin: {l: 175, r: 20, t: 6, b: 34}, showlegend: false,
      xaxis: {title: {text: "km²", font: {size: 12, color: "#666"}}, zeroline: true, zerolinecolor: "#c2c2c2", gridcolor: "#e7e7e7", tickfont: {color: "#666"}},
-     yaxis: {tickfont: {size: 12}}, font: {family: "system-ui, sans-serif", color: "#191919"}},
+     yaxis: {tickfont: {size: 12}, categoryorder: "array", categoryarray: y}, font: {family: "system-ui, sans-serif", color: "#191919"}},
     {displayModeBar: false, responsive: true});
 }
 
@@ -405,14 +579,46 @@ function sankeyHover(div, base, fn) {
     Plotly.restyle(div, {"link.color": [fn(pt.pointNumber)]}); });
   div.on("plotly_unhover", () => Plotly.restyle(div, {"link.color": [base]}));
 }
+// Changed area between each pair of consecutive key years inside the chosen period: one column per key year.
+async function drawStages() {
+  const years = M.key_years.filter(y => y >= Y0 && y <= Y1);
+  const nodes = [], idx = {}, src = [], tgt = [], val = [], from = [], to = [];
+  const node = (s, c) => { const k = s + ":" + c; if (!(k in idx)) { idx[k] = nodes.length; nodes.push({s, c}); } return idx[k]; };
+  const K = M.classes.length, perStage = Math.max(8, Math.floor(60 / (years.length - 1)));
+  for (let s = 0; s < years.length - 1; s++) {
+    const m = await regionMatrix(period(years[s], years[s + 1]));
+    const links = [];
+    for (let a = 1; a < K; a++) for (let b = 1; b < K; b++) if (a !== b && m[a][b] > 0) links.push([a, b, m[a][b]]);
+    links.sort((x, y) => y[2] - x[2]);
+    for (const [a, b, v] of links.slice(0, perStage)) { src.push(node(s, a)); tgt.push(node(s + 1, b)); val.push(v); from.push(a); to.push(b); }
+  }
+  $("stagenote").textContent = years.length > 2
+    ? `Changed area between consecutive key years, ${years.join(" → ")}. Move the period slider to add or drop years. Hover a class to follow it.`
+    : `Changed area ${Y0} → ${Y1}. Widen the period slider to see the key years in between.`;
+  const base = from.map((a, i) => inFocus(a, to[i]) ? rgba(cls(to[i]).color, 0.55) : rgba(GRAY, 0.5));
+  const div = $("stages");
+  Plotly.newPlot(div, [{type: "sankey", arrangement: "snap", valueformat: ".1f", valuesuffix: " km²",
+    node: {label: nodes.map(n => cls(n.c).label), color: nodes.map(n => cls(n.c).color), pad: 6, thickness: 11,
+           x: nodes.map(n => 0.001 + 0.998 * n.s / (years.length - 1)), y: nodes.map(() => undefined),
+           line: {color: "#fff", width: 0.5}, hovertemplate: "%{label}: %{value:.1f} km²<extra></extra>"},
+    link: {source: src, target: tgt, value: val, color: base,
+           hovertemplate: "%{source.label} → %{target.label}: %{value:.1f} km²<extra></extra>"}}],
+    {height: 480, margin: {l: 4, r: 4, t: 24, b: 4}, font: {size: 10.5, family: "system-ui, sans-serif"},
+     annotations: years.map((y, s) => ({text: `<b>${y}</b>`, x: s / (years.length - 1), y: 1.05, xref: "paper", yref: "paper",
+       showarrow: false, xanchor: s === 0 ? "left" : s === years.length - 1 ? "right" : "center"}))},
+    {displayModeBar: false, responsive: true});
+  sankeyHover(div, base, n => {
+    const nd = nodes[n];
+    return from.map((a, i) => (src[i] === n || tgt[i] === n) ? rgba(cls(nd.c).color, 0.85) : rgba(GRAY, 0.22));
+  });
+}
 function drawSankey(m) {
   const K = M.classes.length, nodes = [], idx = {}, src = [], tgt = [], val = [], from = [], to = [];
   const node = (side, c) => { const k = side + ":" + c; if (!(k in idx)) { idx[k] = nodes.length; nodes.push({side, c}); } return idx[k]; };
   const links = [];
   for (let a = 1; a < K; a++) for (let b = 1; b < K; b++) if (a !== b && m[a][b] > 0) links.push([a, b, m[a][b]]);
   links.sort((x, y) => y[2] - x[2]);
-  const shown = links.slice(0, 60);
-  for (const [a, b, v] of shown) { src.push(node(0, a)); tgt.push(node(1, b)); val.push(v); from.push(a); to.push(b); }
+  for (const [a, b, v] of links.slice(0, 60)) { src.push(node(0, a)); tgt.push(node(1, b)); val.push(v); from.push(a); to.push(b); }
   const base = from.map((a, i) => inFocus(a, to[i]) ? rgba(cls(to[i]).color, 0.55) : rgba(GRAY, 0.5));
   const div = $("sankey");
   Plotly.newPlot(div, [{type: "sankey", arrangement: "snap", valueformat: ".1f", valuesuffix: " km²",
@@ -421,7 +627,7 @@ function drawSankey(m) {
     link: {source: src, target: tgt, value: val, color: base,
            hovertemplate: "%{source.label} → %{target.label}: %{value:.1f} km²<extra></extra>"}}],
     {height: 460, margin: {l: 4, r: 4, t: 24, b: 4}, font: {size: 11, family: "system-ui, sans-serif"},
-     annotations: [[$("y0").value, 0, "left"], [$("y1").value, 1, "right"]].map(([t, x, xa]) =>
+     annotations: [[Y0, 0, "left"], [Y1, 1, "right"]].map(([t, x, xa]) =>
        ({text: `<b>${t}</b>`, x, y: 1.05, xref: "paper", yref: "paper", showarrow: false, xanchor: xa}))},
     {displayModeBar: false, responsive: true});
   sankeyHover(div, base, n => {
@@ -432,15 +638,13 @@ function drawSankey(m) {
 }
 
 async function drawTime() {
-  const K = M.classes.length, y0 = +$("y0").value, y1 = +$("y1").value;
-  const years = M.key_years.filter(y => y >= y0 && y <= y1);
+  const K = M.classes.length;
+  const years = M.key_years.filter(y => y >= Y0 && y <= Y1);
   const series = Array.from({length: K}, () => []);
   for (const y of years) {
     let col;
-    if (y === y0) { const p = M.periods.find(q => q.start === y0 && q.end === years[1]);
-      const m = await regionMatrix(p); col = m.map(r => r.reduce((s, v) => s + v, 0)); }
-    else { const p = M.periods.find(q => q.start === y0 && q.end === y); const m = await regionMatrix(p);
-      col = Array.from({length: K}, (_, b) => m.reduce((s, r) => s + r[b], 0)); }
+    if (y === Y0) { const m = await regionMatrix(period(Y0, years[1])); col = m.map(r => r.reduce((s, v) => s + v, 0)); }
+    else { const m = await regionMatrix(period(Y0, y)); col = Array.from({length: K}, (_, b) => m.reduce((s, r) => s + r[b], 0)); }
     col.forEach((v, c) => series[c].push(v));
   }
   const traces = [];
@@ -453,10 +657,10 @@ async function drawTime() {
       customdata: s.map(v => 100 * (v - s[0]) / s[0]),
       hovertemplate: `${cls(c).label} %{x}: %{y:+.1f} km² (%{customdata:+.1f}%)<extra></extra>`});
   }
-  $("timenote").textContent = `Change in each class's area since ${y0}, at the dataset's key years.`;
+  $("timenote").textContent = `Change in each class's area since ${Y0}, at the dataset's key years.`;
   Plotly.newPlot("time", traces, {height: 360, margin: {l: 60, r: 10, t: 8, b: 40},
     xaxis: {tickvals: years, gridcolor: "#e7e7e7", tickfont: {color: "#666"}},
-    yaxis: {title: {text: "km² since " + y0, font: {size: 12, color: "#666"}}, zerolinecolor: "#c2c2c2", gridcolor: "#e7e7e7", tickfont: {color: "#666"}},
+    yaxis: {title: {text: "km² since " + Y0, font: {size: 12, color: "#666"}}, zerolinecolor: "#c2c2c2", gridcolor: "#e7e7e7", tickfont: {color: "#666"}},
     legend: {font: {size: 11}, orientation: "h", y: -0.18}, font: {family: "system-ui, sans-serif"}, hovermode: "closest"},
     {displayModeBar: false, responsive: true});
 }
@@ -515,24 +719,39 @@ function drawFate() {
     {displayModeBar: false, responsive: true});
 }
 
-// ---------------------------------------------------------------- controls
-$("y0").onchange = () => { if (+$("y1").value <= +$("y0").value)
-  $("y1").value = M.key_years.find(y => y > +$("y0").value); setRaster(); update(); };
-$("y1").onchange = () => { if (+$("y1").value <= +$("y0").value)
-  $("y0").value = [...M.key_years].reverse().find(y => y < +$("y1").value); setRaster(); update(); };
-$("mode").onchange = setRaster;
-$("showstay").onchange = setStyle;
+// ---------------------------------------------------------------- wiring
+$("r0").oninput = $("r1").oninput = onYearInput;
+$("r0").onchange = $("r1").onchange = onYearChange;
+for (const id of ["modes", "pmodes"]) $(id).querySelectorAll("button").forEach(b => b.onclick = () => {
+  MODE = b.dataset.m; markOn("modes", "m", MODE); markOn("pmodes", "m", MODE); setRaster(); saveHash(); });
+$("bases").querySelectorAll("button").forEach(b => b.onclick = () => {
+  BASE = b.dataset.b; markOn("bases", "b", BASE);
+  baseLayers.light.setVisible(BASE === "light"); baseLayers.sat.setVisible(BASE === "sat");
+  cellLayer.changed(); saveHash(); });
+$("opacity").oninput = e => { OPACITY = e.target.value / 100; if (rasterLayer) rasterLayer.setOpacity(OPACITY); };
+$("showstay").onchange = () => { M.map === "ee" ? setRaster() : setStyle(); };
 $("grid").onchange = e => cellLayer.setVisible(e.target.checked);
-$("rwhole").onclick = () => { region = null; setRegionMode("whole"); cellLayer.changed(); update(); };
-$("rbox").onclick = () => setRegionMode("box");
-$("rcell").onclick = () => setRegionMode("cell");
-$("all").onclick = () => { topTrans.forEach(([a, b]) => focus.set(a + "," + b, true)); update(); };
-$("none").onclick = () => { topTrans.forEach(([a, b]) => focus.set(a + "," + b, false)); update(); };
-$("ds").onchange = () => loadDataset($("ds").value);
+$("regions").querySelectorAll("button").forEach(b => b.onclick = () => {
+  if (b.dataset.r === "whole") { region = null; cellLayer.changed(); update(); }
+  setRegionMode(b.dataset.r); });
+$("all").onclick = () => { topTrans.forEach(([a, b]) => focus.set(a + "," + b, true)); focusChanged(); };
+$("none").onclick = () => { topTrans.forEach(([a, b]) => focus.set(a + "," + b, false)); focusChanged(); };
+$("ds").onchange = () => loadDataset($("ds").value, false).then(saveHash);
+$("ptoggle").onclick = () => {
+  const c = document.body.classList.toggle("collapsed");
+  $("ptoggle").textContent = c ? "⟨ Show charts" : "Hide charts ⟩";
+  map.updateSize();
+  if (!c) window.dispatchEvent(new Event("resize"));
+};
+document.addEventListener("keydown", e => { if (e.key === "Escape") closePopup(); });
 (async () => {
   const ds = await (await fetch("data/datasets.json")).json();
   $("ds").innerHTML = ds.map(d => `<option value="${d.id}">${d.short}</option>`).join("");
-  await loadDataset(ds[0].id);
+  if (["light", "sat", "none"].includes(HASH.base)) { BASE = HASH.base; markOn("bases", "b", BASE); }
+  const ids = ds.map(d => d.id);
+  const first = ids.includes(HASH.ds) ? HASH.ds : ids.includes(DEFAULT_DS) ? DEFAULT_DS : ids[0];
+  $("ds").value = first;
+  await loadDataset(first, true);
 })();
 </script>
 </body>
