@@ -185,6 +185,7 @@ function setStyle() {
   const mode = $("mode").value;
   cellLayer && cellLayer.changed();
   drawLegend();
+  if (M.map === "ee") { setRaster(); return; }
   if (!rasterLayer) return;
   if (mode === "trans") rasterLayer.setStyle({color: ["palette", ["+", ["*", bandIndex(1), 32], bandIndex(2)], transPalette()]});
   else if (mode === "start") rasterLayer.setStyle({color: ["palette", bandIndex(1), classPalette()]});
@@ -201,8 +202,24 @@ function setStyle() {
 // their 30 m pixels in the checked transitions.
 // Draw pixels only when each 30 m pixel covers at least one device pixel.
 const PIXEL_ZOOM_M = 30 * Math.max(1, window.devicePixelRatio || 1);
-function setRaster() {
+let eeRequest = 0;
+async function setRaster() {
   const mode = $("mode").value;
+  if (M.map === "ee") {
+    // Earth Engine draws the tiles from the 30 m classes at every zoom (SAMPLE pyramids).
+    const off = [...focus.entries()].filter(([, on]) => !on).map(([k]) => {
+      const [a, b] = k.split(",").map(Number); return `${cls(a).code}-${cls(b).code}`; }).join(",");
+    const q = new URLSearchParams({ds: M.id, y0: $("y0").value, y1: $("y1").value,
+      mode: mode === "start" || mode === "end" ? mode : "trans", off, stay: $("showstay").checked ? "1" : "0"});
+    const n = ++eeRequest;
+    const r = await (await fetch(`${M.tile_service}/map?${q}`)).json();
+    if (n !== eeRequest) return;   // a newer request superseded this one
+    if (rasterLayer) { map.removeLayer(rasterLayer); rasterLayer.dispose(); }
+    rasterLayer = new ol.layer.Tile({source: new ol.source.XYZ({url: r.url, maxZoom: 13})});
+    map.getLayers().insertAt(1, rasterLayer);
+    drawLegend(); zoomNote();
+    return;
+  }
   if (rasterLayer) { map.removeLayer(rasterLayer); rasterLayer.dispose(); rasterLayer = null; }
   const L = M.layers30;
   if (L) {
@@ -217,11 +234,15 @@ function setRaster() {
 }
 function zoomNote() {
   const z = $("zoomnote"), res = map.getView().getResolution();
+  if (M.map === "ee") { z.textContent = "Pixels drawn by Earth Engine from the 30 m data; zoomed out, a sample of real pixels."; return; }
   if (!M.layers30) z.textContent = "Map shows SiB4 cells only: the 30 m pixel files are not hosted yet.";
   else z.textContent = res > PIXEL_ZOOM_M ? "Zoom in to see the 30 m pixels." : "Showing 30 m pixels.";
 }
 function setupMap() {
-  proj4.defs("DS", M.proj4);
+  if (M.map === "ee") {
+    proj4.defs("DS", "+proj=merc +a=6378137 +b=6378137 +lat_ts=0 +lon_0=0 +x_0=0 +y_0=0 +k=1 +units=m +nadgrids=@null +no_defs");
+    M.extent = ol.proj.transformExtent(M.extent_lonlat, "EPSG:4326", "EPSG:3857");
+  } else proj4.defs("DS", M.proj4);
   ol.proj.proj4.register(proj4);
   const e = M.extent, pad = 0.6 * Math.max(e[2] - e[0], e[3] - e[1]);
   ol.proj.get("DS").setExtent([e[0] - pad, e[1] - pad, e[2] + pad, e[3] + pad]);
@@ -244,7 +265,7 @@ function setupMap() {
   if (cellLayer) map.removeLayer(cellLayer);
   cellLayer = new ol.layer.Vector({source: cellSource, style: (f, res) => {
     const i = f.get("i"), on = region && region.has(i);
-    const share = SHARE ? SHARE[i] : 0, showFill = !(rasterLayer && res <= PIXEL_ZOOM_M);
+    const share = SHARE ? SHARE[i] : 0, showFill = M.map !== "ee" && !(rasterLayer && res <= PIXEL_ZOOM_M);
     const fill = showFill && share > 0 ? ramp(seqBlue, Math.min(1, share / SHARE_MAX)) : "rgba(255,255,255,0.01)";
     return new ol.style.Style({fill: new ol.style.Fill({color: fill}),
       stroke: new ol.style.Stroke({color: on ? "#191919" : "rgba(60,60,60,0.25)", width: on ? 1.8 : 0.5})}); }});
@@ -280,7 +301,7 @@ function onClick(e) {
 }
 function onHover(e) {
   const px = $("pixel");
-  if (!rasterLayer || map.getView().getResolution() > PIXEL_ZOOM_M) {
+  if (!rasterLayer || M.map === "ee" || map.getView().getResolution() > PIXEL_ZOOM_M) {
     let t = "";
     map.forEachFeatureAtPixel(e.pixel, f => { const i = f.get("i");
       t = `SiB4 cell ${M.cells.lat[i]}° N, ${-M.cells.lon[i]}° W: ${(100 * (SHARE ? SHARE[i] : 0)).toFixed(2)}% of 30 m pixels in the checked transitions`;
@@ -304,7 +325,7 @@ function onHover(e) {
 }
 function drawLegend() {
   const mode = $("mode").value, lg = $("legend");
-  if (!rasterLayer || map.getView().getResolution() > PIXEL_ZOOM_M) {
+  if (!rasterLayer || (M.map !== "ee" && map.getView().getResolution() > PIXEL_ZOOM_M)) {
     lg.innerHTML = `<b>SiB4 cells: share of 30 m pixels<br>in the checked transitions, ${$("y0").value}-${$("y1").value}</b>` +
       `<div style="height:10px;border-radius:2px;background:linear-gradient(to right,${seqBlue.join(",")})"></div>` +
       `<div>0%<span style="float:right">${(100 * SHARE_MAX).toFixed(1)}% or more</span></div>`;
