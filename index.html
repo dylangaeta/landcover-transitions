@@ -91,6 +91,27 @@
   .chip { display: inline-flex; vertical-align: -2px; margin-right: 6px; border-radius: 3px; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
   .chip i { display: block; width: 10px; height: 12px; }
   .btns button { font: inherit; font-size: 12px; padding: 2px 8px; border: 1px solid #cfcfcf; border-radius: 5px; background: #fff; margin-right: 4px; cursor: pointer; }
+  /* controls that do nothing for the current dataset (no pixels on the map) */
+  .seg.off, .tog.off { opacity: .45; }
+  .seg button:disabled, .tog.off { cursor: default; }
+  /* touch screens have no hover, so the "only" buttons stay visible there */
+  @media (hover: none) { td .only { visibility: visible; } }
+  /* Narrow screens (phones): the two-column layout left the map 0 px wide, so map buttons seemed dead.
+     Stack instead: map on top, controls under it (moved there by script), charts below. */
+  @media (max-width: 900px) {
+    html, body { height: auto; }
+    body { display: block; overflow: visible; }
+    #map { height: 55vh; height: 55svh; min-height: 300px; }
+    #ctl { position: static; width: auto; max-height: none; overflow: visible; border-radius: 0; box-shadow: none;
+           border-bottom: 1px solid var(--grid); padding: 12px 16px 12px; }
+    aside { height: auto; overflow: visible; border-left: 0; padding-bottom: 24px; }
+    body.collapsed aside { display: block; }
+    #ptoggle { display: none; }
+    .ol-zoom { top: 12px; }
+    #busy { right: auto; left: 12px; }
+    #legend { left: 12px; right: 44px; width: auto; bottom: 12px; max-height: 40%; }
+    #regionnote { top: 0; }
+  }
 </style>
 </head>
 <body>
@@ -117,7 +138,7 @@
       </div>
     </div>
     <div class="row">
-      <label class="tog"><input type="checkbox" id="showstay"> Unchanged pixels</label>
+      <label class="tog" id="staytog"><input type="checkbox" id="showstay"> Unchanged pixels</label>
       <label class="tog"><input type="checkbox" id="grid" checked> SiB4 cells</label>
     </div>
     <div class="row"><span class="lab">Opacity</span><input type="range" class="op" id="opacity" min="0" max="100" value="100"></div>
@@ -240,6 +261,13 @@ async function loadDataset(id, fromHash) {
   if (!hasPath && (MODE === "ptype" || MODE === "pyear")) MODE = "trans";
   if (fromHash && ["trans", "start", "end"].includes(HASH.mode)) MODE = HASH.mode;
   markOn("modes", "m", MODE); markOn("pmodes", "m", MODE);
+  // Without pixels on the map (ABoVE for now) the map-mode buttons and "Unchanged pixels" have nothing to change,
+  // so show them as off rather than letting them look broken.
+  const pixels = M.map === "ee" || !!M.layers30;
+  $("modes").classList.toggle("off", !pixels); $("staytog").classList.toggle("off", !pixels);
+  $("modes").querySelectorAll("button").forEach(b => { b.disabled = !pixels; });
+  $("showstay").disabled = !pixels;
+  $("staytog").title = $("modes").title = pixels ? "" : "No pixels on the map for this dataset yet; cells show their share in the checked transitions.";
   $("pathsec").style.display = FLOWS || M.window_flows ? "" : "none";
   $("fatesec").style.display = M.fate ? "" : "none";
   $("pair").innerHTML = "";
@@ -793,6 +821,15 @@ $("ptoggle").onclick = () => {
   if (!c) window.dispatchEvent(new Event("resize"));
 };
 document.addEventListener("keydown", e => { if (e.key === "Escape") closePopup(); });
+// Phones: controls sit under the map instead of over it, and the legend starts folded so the map stays visible.
+const NARROW = window.matchMedia("(max-width: 900px)");
+function placeControls() {
+  if (NARROW.matches) $("map").after($("ctl")); else $("map").prepend($("ctl"));
+  if (map) map.updateSize();
+}
+NARROW.addEventListener("change", placeControls);
+placeControls();
+if (NARROW.matches) $("legend").classList.add("min");
 (async () => {
   const ds = await getJSON("data/datasets.json");
   $("ds").innerHTML = ds.map(d => `<option value="${d.id}">${d.short}</option>`).join("");
