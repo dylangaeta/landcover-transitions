@@ -105,6 +105,9 @@
         <input type="range" id="r0" min="0" step="1" aria-label="start year"><input type="range" id="r1" min="0" step="1" aria-label="end year"></div>
       <div class="ticks" id="ticks"></div>
     </div>
+    <div class="row" id="grouprow"><span class="lab">Classes</span>
+      <div class="seg" id="groups"><button data-g="short" class="on">Short names</button><button data-g="full">All source classes</button></div>
+    </div>
     <div class="row"><span class="lab">Map</span>
       <div class="seg" id="modes">
         <button data-m="trans" class="on">Transitions</button><button data-m="start">Start class</button><button data-m="end">End class</button>
@@ -175,7 +178,27 @@ let SHARE = null, SHARE_MAX = 1; // per cell: share of 30 m pixels in the checke
 let regionMode = "whole", focus = new Map(), topTrans = [];
 const $ = id => document.getElementById(id);
 const fmt = v => v >= 1e6 ? (v / 1e6).toFixed(2) + " M" : v >= 1000 ? (v / 1000).toFixed(1) + "k" : v >= 10 ? v.toFixed(0) : v.toFixed(1);
-const cls = i => M.classes[i];
+let G = [], VC = [], GROUP = "short";
+const cls = i => VC[i];
+// Short names: classes that differ only by climate zone (e.g. temperate and tropical grassland) are drawn
+// and counted as one class, in the color of the larger one. "All source classes" keeps every class.
+function setGrouping() {
+  const area = new Array(M.classes.length).fill(0), byName = new Map(), best = [0];
+  M.periods[0].matrix.forEach((r, a) => r.forEach(v => { area[a] += v; }));
+  G = [0]; VC = [{label: M.classes[0].label, color: M.classes[0].color}];
+  M.classes.forEach((c, i) => { if (!i) return;
+    const name = GROUP === "short" ? c.short : c.label;
+    if (!byName.has(name)) { byName.set(name, VC.length); VC.push({label: name, color: c.color}); best.push(-1); }
+    const g = byName.get(name); G[i] = g;
+    if (area[i] > best[g]) { best[g] = area[i]; VC[g].color = c.color; }
+  });
+}
+const isGrouped = () => VC.length < M.classes.length;
+function grouped(m) {  // a start-by-end matrix of source classes, summed into the shown classes
+  const out = Array.from({length: VC.length}, () => new Array(VC.length).fill(0));
+  m.forEach((r, a) => r.forEach((v, b) => { out[G[a]][G[b]] += v; }));
+  return out;
+}
 const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
 const ramp = (stops, t) => { const x = t * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(x)), f = x - i;
   const a = parseInt(stops[i].slice(1), 16), b = parseInt(stops[i + 1].slice(1), 16);
@@ -188,14 +211,15 @@ const HASH = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
 function saveHash() {
   if (!map) return;
   const c = ol.proj.toLonLat(view.getCenter(), view.getProjection());
-  const q = new URLSearchParams({ds: M.id, y0: Y0, y1: Y1, mode: MODE, base: BASE,
+  const q = new URLSearchParams({ds: M.id, y0: Y0, y1: Y1, mode: MODE, base: BASE, classes: GROUP,
     z: view.getZoom().toFixed(2), lon: c[0].toFixed(4), lat: c[1].toFixed(4)});
   history.replaceState(null, "", "#" + q);
 }
 
 // ---------------------------------------------------------------- data
 async function getJSON(url) {  // per-cell files are stored gzipped
-  const r = await fetch(url);
+  // Revalidate every time, so a rebuilt dataset is never mixed with a cached older file.
+  const r = await fetch(url, {cache: "no-cache"});
   if (!url.endsWith(".gz")) return r.json();
   return new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).json();
 }
@@ -209,6 +233,8 @@ async function loadDataset(id, fromHash) {
   Y0 = ky[0]; Y1 = ky[ky.length - 1];
   if (fromHash && ky.includes(+HASH.y0) && ky.includes(+HASH.y1) && +HASH.y0 < +HASH.y1) { Y0 = +HASH.y0; Y1 = +HASH.y1; }
   setupYears();
+  $("grouprow").style.display = M.classes.some(c => c.short !== c.label) ? "" : "none";
+  setGrouping();
   const hasPath = !!(M.layers30 && M.layers30.pathtype);
   $("pmodes").style.display = hasPath ? "" : "none";
   if (!hasPath && (MODE === "ptype" || MODE === "pyear")) MODE = "trans";
@@ -234,6 +260,7 @@ async function regionMatrix(p) {
   for (const c of region) for (const [a, b, v] of per[c]) m[a][b] += v;
   return m;
 }
+async function viewMatrix(p) { return grouped(await regionMatrix(p)); }
 
 // ---------------------------------------------------------------- controls
 function markOn(id, key, val) { $(id).querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset[key] === val)); }
@@ -272,8 +299,9 @@ function transPalette() {
   for (let a = 0; a < 32; a++) for (let b = 0; b < 32; b++) {
     let c = "rgba(0,0,0,0)";
     if (a > 0 && b > 0 && a < K && b < K) {
-      if (a === b) c = show ? STAY : "rgba(0,0,0,0)";
-      else c = focus.has(a + "," + b) && !focus.get(a + "," + b) ? GRAY : cls(b).color;
+      const ga = G[a], gb = G[b];
+      if (ga === gb) c = show ? STAY : "rgba(0,0,0,0)";
+      else c = focus.has(ga + "," + gb) && !focus.get(ga + "," + gb) ? GRAY : cls(gb).color;
     }
     pal.push(c);
   }
@@ -281,7 +309,7 @@ function transPalette() {
 }
 function classPalette() {
   const pal = new Array(32).fill("rgba(0,0,0,0)");
-  M.classes.forEach((c, i) => { if (i > 0) pal[i] = c.color; });
+  M.classes.forEach((c, i) => { if (i > 0) pal[i] = cls(G[i]).color; });
   return pal;
 }
 function bandIndex(n) {  // class index of band n: the class code, with the nodata code as 0
@@ -317,8 +345,12 @@ function setRaster() {
   pending = 0; $("busy").style.display = "none";
   if (M.map === "ee") {
     const off = [...focus.entries()].filter(([, on]) => !on).map(([k]) => {
-      const [a, b] = k.split(",").map(Number); return `${cls(a).code}-${cls(b).code}`; }).join(",");
+      const [a, b] = k.split(",").map(Number); return isGrouped() ? `${a}-${b}` : `${M.classes[a].code}-${M.classes[b].code}`; }).join(",");
     const q = new URLSearchParams({ds: M.id, y0: Y0, y1: Y1, mode: MODE, off, stay: $("showstay").checked ? "1" : "0"});
+    if (isGrouped()) {  // the service draws shown classes: each source code's group and each group's color
+      q.set("grp", M.classes.slice(1).map((c, i) => `${c.code}:${G[i + 1]}`).join(","));
+      q.set("gcol", VC.map(c => c.color.slice(1)).join(","));
+    }
     const src = new ol.source.XYZ({url: `${M.tile_service}/tile/{z}/{x}/{y}.png?${q}`, maxZoom: 13, crossOrigin: "anonymous", transition: 0});
     trackTiles(src);
     rasterLayer = new ol.layer.Tile({source: src, opacity: OPACITY});
@@ -445,14 +477,15 @@ async function pixelHistory(coord) {
   if (n !== historyRequest) return;
   if (!r.ok) { $("popup").querySelector(".meta").textContent = `${where} · no history (HTTP ${r.status})`; return; }
   const h = await r.json();
-  const byCode = new Map(M.classes.map(c => [c.code, c])), nd = M.classes[0].code;
-  const info = v => v === null || v === nd ? {label: "no data", color: null} : byCode.get(v) || {label: `class ${v}`, color: "#9c9c9c"};
-  const strip = h.codes.map((v, k) => { const c = info(v);
+  const raw = new Map(M.classes.map((c, i) => [c.code, i])), nd = M.classes[0].code;
+  const shown = h.codes.map(v => v === null || v === nd ? "nd" : raw.has(v) ? G[raw.get(v)] : `code ${v}`);
+  const info = g => g === "nd" ? {label: "no data", color: null} : typeof g === "string" ? {label: g, color: "#9c9c9c"} : cls(g);
+  const strip = shown.map((g, k) => { const c = info(g);
     return `<span ${c.color ? `style="background:${c.color}"` : 'class="nd"'} title="${h.years[k]}: ${c.label}"></span>`; }).join("");
   const ev = [];
-  for (let k = 1; k < h.codes.length; k++) if (h.codes[k] !== h.codes[k - 1])
-    ev.push(`<li><span class="yr">${h.years[k]}</span>${info(h.codes[k - 1]).label} → <b>${info(h.codes[k]).label}</b></li>`);
-  const first = info(h.codes[0]).label, span = `${h.years[0]}–${h.years[h.years.length - 1]}`;
+  for (let k = 1; k < shown.length; k++) if (shown[k] !== shown[k - 1])
+    ev.push(`<li><span class="yr">${h.years[k]}</span>${info(shown[k - 1]).label} → <b>${info(shown[k]).label}</b></li>`);
+  const first = info(shown[0]).label, span = `${h.years[0]}–${h.years[h.years.length - 1]}`;
   const summary = ev.length ? `${ev.length} change${ev.length > 1 ? "s" : ""}, ${span}` : `${first}, unchanged ${span}`;
   $("popup").innerHTML = `<button class="x" title="close">×</button><h3>${summary}</h3><div class="meta">${where}</div>` +
     `<div class="strip">${strip}</div><div class="stripyears"><span>${h.years[0]}</span><span>${h.years[h.years.length - 1]}</span></div>` +
@@ -462,7 +495,7 @@ async function pixelHistory(coord) {
 function pixelPair(e) {
   const d = rasterLayer.getData(e.pixel);
   if (!d) return;
-  const ix = v => v === M.classes[0].code ? 0 : v, a = ix(d[0]), b = ix(d[1]);
+  const ix = v => v === M.classes[0].code ? 0 : G[v], a = ix(d[0]), b = ix(d[1]);
   if (MODE === "ptype" || MODE === "pyear" || !a || !b) return;
   $("popup").innerHTML = `<button class="x" title="close">×</button><h3>${a === b ? "Unchanged" : "Changed"}, ${Y0}–${Y1}</h3>` +
     `<ul class="ev"><li><span class="yr">${Y0}</span>${cls(a).label}</li><li><span class="yr">${Y1}</span><b>${cls(b).label}</b></li></ul>`;
@@ -480,7 +513,7 @@ function onHover(e) {
   } else {
     const d = rasterLayer.getData(e.pixel);
     if (d) {
-      const ix = v => v === M.classes[0].code ? 0 : v;
+      const ix = v => v === M.classes[0].code ? 0 : G[v];
       if (MODE === "ptype" || MODE === "pyear") {
         const c = d[0];
         t = !c ? "" : c === 1 ? "stable over the full record" :
@@ -508,7 +541,7 @@ function drawLegend() {
     `<div>${M.years[0] + 1}<span style="float:right">${M.years[M.years.length - 1]}</span></div>`; return; }
   const title = MODE === "trans" ? `Changed pixels, ${Y0}–${Y1}` : `Class, ${MODE === "start" ? Y0 : Y1}`;
   let h = `<b>${title}</b>` + (MODE === "trans" ? `<div class="lsub">New class</div>` : "") + `<div class="grid2">`;
-  M.classes.forEach((c, i) => { if (i) h += `<div><span class="sw" style="background:${c.color}"></span>${c.label}</div>`; });
+  VC.forEach((c, i) => { if (i) h += `<div><span class="sw" style="background:${c.color}"></span>${c.label}</div>`; });
   h += "</div>";
   if (MODE === "trans") h += `<div style="margin-top:3px"><span class="sw" style="background:${GRAY}"></span>Unchecked` +
     ($("showstay").checked ? `<span class="sw" style="background:${STAY};margin-left:12px"></span>Unchanged` : "") + "</div>";
@@ -521,7 +554,7 @@ $("legend").addEventListener("click", e => { if (e.target.tagName === "B") $("le
 let updating = 0;
 async function update() {
   const n = ++updating;
-  const p = period(Y0, Y1), m = await regionMatrix(p), K = M.classes.length;
+  const p = period(Y0, Y1), m = await viewMatrix(p), K = VC.length;
   if (n !== updating) return;
   let total = 0; m.forEach(r => r.forEach(v => total += v));
   $("regionnote").innerHTML = `${region ? `${region.size} SiB4 cells` : "All cells"}, ${Y0}–${Y1} <span class="sm">· ${fmt(total)} km²</span>`;
@@ -543,7 +576,8 @@ async function update() {
   const per = await cellPeriod(p);
   if (n !== updating) return;
   SHARE = per.map(cell => { let tot = 0, hit = 0;
-    for (const [a, b, v] of cell) { if (a && b) { tot += v; if (a !== b && inFocus(a, b) && focus.has(a + "," + b)) hit += v; } }
+    for (const [ra, rb, v] of cell) { const a = G[ra], b = G[rb];
+      if (a && b) { tot += v; if (a !== b && inFocus(a, b) && focus.has(a + "," + b)) hit += v; } }
     return tot ? hit / tot : 0; });
   const sorted = SHARE.filter(v => v > 0).sort((x, y) => x - y);
   SHARE_MAX = sorted.length ? Math.max(1e-4, sorted[Math.floor(0.95 * (sorted.length - 1))]) : 1;
@@ -555,7 +589,7 @@ function inFocus(a, b) { const k = a + "," + b; return !focus.has(k) || focus.ge
 
 // Net change per class, largest net gain at the top and largest net loss at the bottom.
 function drawNet(m) {
-  const K = M.classes.length, rows = [];
+  const K = VC.length, rows = [];
   for (let c = 1; c < K; c++) {
     let gain = 0, loss = 0, start = 0;
     for (let o = 0; o < K; o++) { start += m[c][o]; if (o !== c && o > 0) { gain += m[o][c]; loss += m[c][o]; } }
@@ -587,9 +621,9 @@ async function drawStages() {
   const years = M.key_years.filter(y => y >= Y0 && y <= Y1);
   const nodes = [], idx = {}, src = [], tgt = [], val = [], from = [], to = [];
   const node = (s, c) => { const k = s + ":" + c; if (!(k in idx)) { idx[k] = nodes.length; nodes.push({s, c}); } return idx[k]; };
-  const K = M.classes.length, perStage = Math.max(8, Math.floor(60 / (years.length - 1)));
+  const K = VC.length, perStage = Math.max(8, Math.floor(60 / (years.length - 1)));
   for (let s = 0; s < years.length - 1; s++) {
-    const m = await regionMatrix(period(years[s], years[s + 1]));
+    const m = await viewMatrix(period(years[s], years[s + 1]));
     const links = [];
     for (let a = 1; a < K; a++) for (let b = 1; b < K; b++) if (a !== b && m[a][b] > 0) links.push([a, b, m[a][b]]);
     links.sort((x, y) => y[2] - x[2]);
@@ -616,7 +650,7 @@ async function drawStages() {
   });
 }
 function drawSankey(m) {
-  const K = M.classes.length, nodes = [], idx = {}, src = [], tgt = [], val = [], from = [], to = [];
+  const K = VC.length, nodes = [], idx = {}, src = [], tgt = [], val = [], from = [], to = [];
   const node = (side, c) => { const k = side + ":" + c; if (!(k in idx)) { idx[k] = nodes.length; nodes.push({side, c}); } return idx[k]; };
   const links = [];
   for (let a = 1; a < K; a++) for (let b = 1; b < K; b++) if (a !== b && m[a][b] > 0) links.push([a, b, m[a][b]]);
@@ -642,13 +676,13 @@ function drawSankey(m) {
 }
 
 async function drawTime() {
-  const K = M.classes.length;
+  const K = VC.length;
   const years = M.key_years.filter(y => y >= Y0 && y <= Y1);
   const series = Array.from({length: K}, () => []);
   for (const y of years) {
     let col;
-    if (y === Y0) { const m = await regionMatrix(period(Y0, years[1])); col = m.map(r => r.reduce((s, v) => s + v, 0)); }
-    else { const m = await regionMatrix(period(Y0, y)); col = Array.from({length: K}, (_, b) => m.reduce((s, r) => s + r[b], 0)); }
+    if (y === Y0) { const m = await viewMatrix(period(Y0, years[1])); col = m.map(r => r.reduce((s, v) => s + v, 0)); }
+    else { const m = await viewMatrix(period(Y0, y)); col = Array.from({length: K}, (_, b) => m.reduce((s, r) => s + r[b], 0)); }
     col.forEach((v, c) => series[c].push(v));
   }
   const traces = [];
@@ -679,7 +713,10 @@ async function drawPathways() {
   else return;
   const agg = new Map();
   const cells = region ? [...region] : flows.map((_, i) => i);
-  for (const c of cells) for (const [a, b, z, v] of flows[c]) { const k = a + "," + b + "," + z; agg.set(k, (agg.get(k) || 0) + v); }
+  for (const c of cells) for (const [ra, rb, rz, v] of flows[c]) {
+    const a = G[ra], b = G[rb], z = G[rz];
+    if (a === b && b === z) continue;   // a change between two classes that share a short name
+    const k = a + "," + b + "," + z; agg.set(k, (agg.get(k) || 0) + v); }
   const trip = [...agg.entries()].map(([k, v]) => [...k.split(",").map(Number), v]).sort((x, y) => y[3] - x[3]).slice(0, 90);
   const nodes = [], idx = {}, src = [], tgt = [], val = [], meta = [];
   const node = (s, c) => { const k = s + ":" + c; if (!(k in idx)) { idx[k] = nodes.length; nodes.push({s, c}); } return idx[k]; };
@@ -712,12 +749,13 @@ function drawFate() {
   if (!M.fate) return;
   const sel = $("pair");
   if (!sel.options.length) {
-    sel.innerHTML = M.fate.map((f, i) => `<option value="${i}">${cls(f.from).label} → ${cls(f.to).label} (${fmt(f.km2)} km²)</option>`).join("");
+    sel.innerHTML = M.fate.map((f, i) => G[f.from] === G[f.to] ? "" :
+      `<option value="${i}">${cls(G[f.from]).label} → ${cls(G[f.to]).label} (${fmt(f.km2)} km²)</option>`).join("");
     sel.onchange = drawFate;
   }
   const f = M.fate[+sel.value];
-  const names = [`Back to ${cls(f.from).label}`, `Still ${cls(f.to).label}`, "Other class"];
-  const cols = [cls(f.from).color, cls(f.to).color, "#9c9c9c"];
+  const names = [`Back to ${cls(G[f.from]).label}`, `Still ${cls(G[f.to]).label}`, "Other class"];
+  const cols = [cls(G[f.from]).color, cls(G[f.to]).color, "#9c9c9c"];
   Plotly.newPlot("fate", names.map((n, k) => ({x: f.years_after, y: f.share.map(r => 100 * r[k]), name: n, type: "scatter",
     mode: "lines", stackgroup: "s", line: {color: "#fff", width: 1}, fillcolor: cols[k],
     hovertemplate: `${n}: %{y:.1f}% after %{x} years<extra></extra>`})),
@@ -732,6 +770,9 @@ $("r0").oninput = $("r1").oninput = onYearInput;
 $("r0").onchange = $("r1").onchange = onYearChange;
 for (const id of ["modes", "pmodes"]) $(id).querySelectorAll("button").forEach(b => b.onclick = () => {
   MODE = b.dataset.m; markOn("modes", "m", MODE); markOn("pmodes", "m", MODE); setRaster(); saveHash(); });
+$("groups").querySelectorAll("button").forEach(b => b.onclick = () => {
+  GROUP = b.dataset.g; markOn("groups", "g", GROUP);
+  setGrouping(); focus = new Map(); $("pair").innerHTML = ""; closePopup(); setRaster(); update(); saveHash(); });
 $("bases").querySelectorAll("button").forEach(b => b.onclick = () => {
   BASE = b.dataset.b; markOn("bases", "b", BASE);
   baseLayers.light.setVisible(BASE === "light"); baseLayers.sat.setVisible(BASE === "sat");
@@ -753,9 +794,10 @@ $("ptoggle").onclick = () => {
 };
 document.addEventListener("keydown", e => { if (e.key === "Escape") closePopup(); });
 (async () => {
-  const ds = await (await fetch("data/datasets.json")).json();
+  const ds = await getJSON("data/datasets.json");
   $("ds").innerHTML = ds.map(d => `<option value="${d.id}">${d.short}</option>`).join("");
   if (["light", "sat", "none"].includes(HASH.base)) { BASE = HASH.base; markOn("bases", "b", BASE); }
+  if (["short", "full"].includes(HASH.classes)) { GROUP = HASH.classes; markOn("groups", "g", GROUP); }
   const ids = ds.map(d => d.id);
   const first = ids.includes(HASH.ds) ? HASH.ds : ids.includes(DEFAULT_DS) ? DEFAULT_DS : ids[0];
   $("ds").value = first;
