@@ -95,7 +95,7 @@
   tr:hover td .only { visibility: visible; }
   .chip { display: inline-flex; vertical-align: -2px; margin-right: 6px; border-radius: 3px; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
   .chip i { display: block; width: 10px; height: 12px; }
-  #comptab td.n, #comptab th.n { width: 54px; }
+  #comptab td.n, #comptab th.n { width: 54px; white-space: nowrap; }
   #comptab td.d { color: var(--ink2); }
   .btns button { font: inherit; font-size: 12px; padding: 2px 8px; border: 1px solid #cfcfcf; border-radius: 5px; background: #fff; margin-right: 4px; cursor: pointer; }
   /* controls that do nothing for the current dataset (no pixels on the map) */
@@ -803,14 +803,14 @@ function drawComp({years, series}) {
     marker: {color: cls(c).color, line: {color: "#fff", width: 0.5}}, hovertemplate: `${cls(c).label}, %{y}: %{x:.1f}%<extra></extra>`})),
     {barmode: "stack", height: 130, showlegend: false, margin: {l: 44, r: 8, t: 4, b: 22}, bargap: 0.25,
      xaxis: {range: [0, 100], ticksuffix: "%", tickfont: {color: "#666", size: 10.5}, gridcolor: "#e7e7e7"},
-     yaxis: {tickfont: {color: "#444", size: 11}}, font: {family: "system-ui, sans-serif"}},
+     yaxis: {type: "category", tickfont: {color: "#444", size: 11}}, font: {family: "system-ui, sans-serif"}},
     {displayModeBar: false, responsive: true});
   const pct = v => v >= 10 ? v.toFixed(0) : v.toFixed(1);
-  $("comptab").innerHTML = `<tr><th>Class</th><th class='n'>${Y0}</th><th class='n'>Mean</th><th class='n'>${Y1}</th><th class='n'>Change</th></tr>` +
+  $("comptab").innerHTML = `<tr><th>Class</th><th class='n'>${Y0}</th><th class='n'>Mean</th><th class='n'>${Y1}</th><th class='n'>Change, pts</th></tr>` +
     rows.map(c => { const d = end[c] - start[c];
       return `<tr><td><span class="sw" style="background:${cls(c).color}"></span>${cls(c).label}</td>` +
         `<td class="n">${pct(start[c])}%</td><td class="n">${pct(mean[c])}%</td><td class="n">${pct(end[c])}%</td>` +
-        `<td class="n d">${Math.abs(d) < 0.05 ? "0" : (d > 0 ? "+" : "−") + Math.abs(d).toFixed(1)} pts</td></tr>`; }).join("");
+        `<td class="n d">${Math.abs(d) < 0.05 ? "0" : (d > 0 ? "+" : "−") + Math.abs(d).toFixed(1)}</td></tr>`; }).join("");
 }
 function drawTime({years, series}) {
   const K = VC.length;
