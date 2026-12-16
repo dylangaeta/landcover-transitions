@@ -90,6 +90,13 @@
   tr:hover td .only { visibility: visible; }
   .chip { display: inline-flex; vertical-align: -2px; margin-right: 6px; border-radius: 3px; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
   .chip i { display: block; width: 10px; height: 12px; }
+  td .tlink { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+  td .tlink:hover { text-decoration: underline; }
+  #tdetail .back { border: 0; background: none; padding: 10px 0 0; font: inherit; color: var(--accent); cursor: pointer; }
+  #tdetail dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; margin: 8px 0; font-size: 12.5px; }
+  #tdetail dt { color: var(--ink2); }
+  #tdetail dd { margin: 0; font-variant-numeric: tabular-nums; }
+  #tdetail .links a { display: inline-block; margin: 2px 10px 2px 0; font-size: 12px; color: var(--accent); }
   .btns button { font: inherit; font-size: 12px; padding: 2px 8px; border: 1px solid #cfcfcf; border-radius: 5px; background: #fff; margin-right: 4px; cursor: pointer; }
 </style>
 </head>
@@ -137,6 +144,23 @@
 <div style="display:none"><div id="popup" class="card"></div></div>
 <aside>
   <div id="regionnote"></div>
+  <div id="tdetail" hidden>
+    <button class="back" id="tback">← All transitions</button>
+    <h2 id="t-title"></h2>
+    <p class="note" id="t-sub"></p>
+    <dl id="t-metrics"></dl>
+    <h2>By latitude</h2>
+    <p class="note">Mapped area in 5° bands, this transition and its reverse.</p>
+    <div id="t-lat"></div>
+    <h2>Through time</h2>
+    <p class="note" id="t-timenote"></p>
+    <div id="t-time"></div>
+    <h2>What could explain it</h2><p class="note" id="t-why"></p>
+    <h2>Carbon implications</h2><p class="note" id="t-carbon"></p>
+    <h2>How to check it</h2><p class="note" id="t-check"></p>
+    <div class="links" id="t-links"></div>
+  </div>
+  <div id="charts">
   <h2>Top transitions</h2>
   <p class="note">Unchecked rows turn gray on the map and in the charts; “only” isolates one.</p>
   <div class="btns"><button id="all">All</button><button id="none">None</button></div>
@@ -163,6 +187,7 @@
     <select id="pair"></select>
     <div id="fate"></div>
     </div>
+  </div>
   </div>
 </aside>
 <script>
@@ -213,6 +238,7 @@ function saveHash() {
   const c = ol.proj.toLonLat(view.getCenter(), view.getProjection());
   const q = new URLSearchParams({ds: M.id, y0: Y0, y1: Y1, mode: MODE, base: BASE, classes: GROUP,
     z: view.getZoom().toFixed(2), lon: c[0].toFixed(4), lat: c[1].toFixed(4)});
+  if (DETAIL) q.set("t", DETAIL.join(","));
   history.replaceState(null, "", "#" + q);
 }
 
@@ -246,6 +272,7 @@ async function loadDataset(id, fromHash) {
   setupMap(fromHash);
   region = null; setRegionMode("whole");
   focus = new Map();
+  DETAIL = null; $("tdetail").hidden = true; $("charts").hidden = false;
   await update();
 }
 function period(a, b) { return M.periods.find(p => p.start === a && p.end === b); }
@@ -301,7 +328,7 @@ function transPalette() {
     if (a > 0 && b > 0 && a < K && b < K) {
       const ga = G[a], gb = G[b];
       if (ga === gb) c = show ? STAY : "rgba(0,0,0,0)";
-      else c = focus.has(ga + "," + gb) && !focus.get(ga + "," + gb) ? GRAY : cls(gb).color;
+      else c = inFocus(ga, gb) ? cls(gb).color : GRAY;
     }
     pal.push(c);
   }
@@ -312,8 +339,8 @@ function classPalette() {
   M.classes.forEach((c, i) => { if (i > 0) pal[i] = cls(G[i]).color; });
   return pal;
 }
-function bandIndex(n) {  // class index of band n: the class code, with the nodata code as 0
-  return ["case", ["==", ["band", n], M.classes[0].code], 0, ["band", n]];
+function bandIndex(n) {  // class index of band n: each class code to its index, nodata and anything else to 0
+  return ["match", ["band", n], ...M.classes.slice(1).flatMap((c, i) => [c.code, i + 1]), 0];
 }
 function setStyle() {
   cellLayer && cellLayer.changed();
@@ -323,16 +350,15 @@ function setStyle() {
     else if (MODE === "end") rasterLayer.setStyle({color: ["palette", bandIndex(2), classPalette()]});
     else {
       const pal = ["rgba(0,0,0,0)", $("showstay").checked ? "#d9d9d9" : "rgba(0,0,0,0)"];
-      for (let t = 0; t < 3; t++) for (let y = 0; y < 30; y++) pal.push(MODE === "ptype" ? TYPE_COLORS[t + 2] : ramp(seqBlue, y / 29));
+      const n = M.years.length - 1;   // possible first-change years, as make_site.web_code encodes them
+      for (let t = 0; t < 3; t++) for (let y = 0; y < n; y++) pal.push(MODE === "ptype" ? TYPE_COLORS[t + 2] : ramp(seqBlue, y / Math.max(1, n - 1)));
       rasterLayer.setStyle({color: ["palette", ["band", 1], pal]});
     }
   }
   drawLegend();
 }
-// COG datasets: pixels come only from native 30 m files without overviews, drawn when each 30 m pixel
-// covers at least one device pixel; zoomed out, SiB4 cells show the share of their pixels in the checked
-// transitions. Earth Engine datasets: pixels at every zoom (SAMPLE pyramids: real pixels, never a majority).
-const PIXEL_ZOOM_M = 30 * Math.max(1, window.devicePixelRatio || 1);
+// Map pixels at every zoom: COGs on R2 with nearest-neighbour overviews (or, until those are up, Earth
+// Engine tiles with SAMPLE pyramids), so a zoomed-out view samples real 30 m pixels, never a majority class.
 let pending = 0;
 function trackTiles(src) {
   src.on("tileloadstart", () => { pending++; $("busy").style.display = "block"; });
@@ -344,8 +370,9 @@ function setRaster() {
   if (rasterLayer) { map.removeLayer(rasterLayer); rasterLayer.dispose(); rasterLayer = null; }
   pending = 0; $("busy").style.display = "none";
   if (M.map === "ee") {
-    const off = [...focus.entries()].filter(([, on]) => !on).map(([k]) => {
-      const [a, b] = k.split(",").map(Number); return isGrouped() ? `${a}-${b}` : `${M.classes[a].code}-${M.classes[b].code}`; }).join(",");
+    const offPairs = [];
+    for (let a = 1; a < VC.length; a++) for (let b = 1; b < VC.length; b++) if (a !== b && !inFocus(a, b)) offPairs.push([a, b]);
+    const off = offPairs.map(([a, b]) => isGrouped() ? `${a}-${b}` : `${M.classes[a].code}-${M.classes[b].code}`).join(",");
     const q = new URLSearchParams({ds: M.id, y0: Y0, y1: Y1, mode: MODE, off, stay: $("showstay").checked ? "1" : "0"});
     if (isGrouped()) {  // the service draws shown classes: each source code's group and each group's color
       q.set("grp", M.classes.slice(1).map((c, i) => `${c.code}:${G[i + 1]}`).join(","));
@@ -361,18 +388,18 @@ function setRaster() {
   const L = M.layers30;
   if (L) {
     const sources = MODE === "ptype" || MODE === "pyear" ? [{url: L.pathtype}] : [{url: L.class[Y0]}, {url: L.class[Y1]}];
-    rasterLayer = new ol.layer.WebGLTile({maxResolution: PIXEL_ZOOM_M, opacity: OPACITY,
-      source: new ol.source.GeoTIFF({sources, normalize: false, interpolate: false, projection: "DS"})});
+    const src = new ol.source.GeoTIFF({sources, normalize: false, interpolate: false, projection: "DS"});
+    trackTiles(src);
+    rasterLayer = new ol.layer.WebGLTile({opacity: OPACITY, source: src});
     map.getLayers().insertAt(2, rasterLayer);
   }
   setStyle();
   zoomNote();
 }
 function zoomNote() {
-  const z = $("zoomnote"), res = view.getResolution();
-  if (M.map === "ee") z.textContent = "Zoomed out: sampled 30 m pixels, never a majority class. Click a pixel for its history.";
-  else if (!M.layers30) z.textContent = "30 m pixels not yet on the map; cells show their share in checked transitions.";
-  else z.textContent = res > PIXEL_ZOOM_M ? "Zoom in for 30 m pixels." : "30 m pixels.";
+  const z = $("zoomnote");
+  if (M.map === "ee" || M.layers30) z.textContent = "Zoomed out: sampled 30 m pixels, never a majority class. Click a pixel for its history.";
+  else z.textContent = "30 m pixels not yet on the map; cells show their share in checked transitions.";
 }
 function setupBasemaps() {
   baseLayers = {
@@ -419,7 +446,7 @@ function setupMap(fromHash) {
   if (cellLayer) map.removeLayer(cellLayer);
   cellLayer = new ol.layer.Vector({source: cellSource, style: (f, res) => {
     const i = f.get("i"), on = region && region.has(i);
-    const share = SHARE ? SHARE[i] : 0, showFill = M.map !== "ee" && !(rasterLayer && res <= PIXEL_ZOOM_M);
+    const share = SHARE ? SHARE[i] : 0, showFill = !rasterLayer;
     const fill = showFill && share > 0 ? ramp(seqBlue, Math.min(1, share / SHARE_MAX)) : "rgba(255,255,255,0.01)";
     const edge = BASE === "sat" ? "rgba(255,255,255,0.35)" : "rgba(60,60,60,0.22)";
     return new ol.style.Style({fill: new ol.style.Fill({color: fill}),
@@ -461,11 +488,25 @@ function onClick(e) {
     return;
   }
   if (regionMode === "box") return;
-  if (M.map === "ee") pixelHistory(e.coordinate);
-  else if (rasterLayer && view.getResolution() <= PIXEL_ZOOM_M) pixelPair(e);
+  if (M.map === "ee" || M.layers30) pixelHistory(e.coordinate);
 }
-// Click a pixel: its class in every year of the source, read from Earth Engine at the native 30 m grid.
+// Click a pixel: its class in each year, at the native 30 m grid: every year from Earth Engine, or the
+// key years read straight from the COGs on R2 (one pixel from each file).
 let historyRequest = 0;
+const TIFFS = {};
+async function cogHistory(coord) {
+  const years = M.key_years, codes = [];
+  for (const y of years) {
+    const url = M.layers30.class[y];
+    if (!TIFFS[url]) TIFFS[url] = GeoTIFF.fromUrl(url).then(t => t.getImage());
+    const img = await TIFFS[url];
+    const [ox, oy] = img.getOrigin(), [rx, ry] = img.getResolution();
+    const col = Math.floor((coord[0] - ox) / rx), row = Math.floor((coord[1] - oy) / ry);
+    if (col < 0 || row < 0 || col >= img.getWidth() || row >= img.getHeight()) { codes.push(null); continue; }
+    codes.push((await img.readRasters({window: [col, row, col + 1, row + 1]}))[0][0]);
+  }
+  return {years, codes, note: "key years"};
+}
 async function pixelHistory(coord) {
   const [lon, lat] = ol.proj.toLonLat(coord, PROJ);
   const where = `${Math.abs(lat).toFixed(4)}° ${lat >= 0 ? "N" : "S"}, ${Math.abs(lon).toFixed(4)}° ${lon >= 0 ? "E" : "W"}`;
@@ -473,10 +514,16 @@ async function pixelHistory(coord) {
   $("popup").querySelector(".x").onclick = closePopup;
   popup.setPosition(coord);
   const n = ++historyRequest;
-  const r = await fetch(`${M.tile_service}/pixel?${new URLSearchParams({ds: M.id, lon, lat})}`);
-  if (n !== historyRequest) return;
-  if (!r.ok) { $("popup").querySelector(".meta").textContent = `${where} · no history (HTTP ${r.status})`; return; }
-  const h = await r.json();
+  let h;
+  if (M.map === "ee") {
+    const r = await fetch(`${M.tile_service}/pixel?${new URLSearchParams({ds: M.id, lon, lat})}`);
+    if (n !== historyRequest) return;
+    if (!r.ok) { $("popup").querySelector(".meta").textContent = `${where} · no history (HTTP ${r.status})`; return; }
+    h = await r.json();
+  } else {
+    h = await cogHistory(coord);
+    if (n !== historyRequest) return;
+  }
   const raw = new Map(M.classes.map((c, i) => [c.code, i])), nd = M.classes[0].code;
   const shown = h.codes.map(v => v === null || v === nd ? "nd" : raw.has(v) ? G[raw.get(v)] : `code ${v}`);
   const info = g => g === "nd" ? {label: "no data", color: null} : typeof g === "string" ? {label: g, color: "#9c9c9c"} : cls(g);
@@ -487,37 +534,29 @@ async function pixelHistory(coord) {
     ev.push(`<li><span class="yr">${h.years[k]}</span>${info(shown[k - 1]).label} → <b>${info(shown[k]).label}</b></li>`);
   const first = info(shown[0]).label, span = `${h.years[0]}–${h.years[h.years.length - 1]}`;
   const summary = ev.length ? `${ev.length} change${ev.length > 1 ? "s" : ""}, ${span}` : `${first}, unchanged ${span}`;
-  $("popup").innerHTML = `<button class="x" title="close">×</button><h3>${summary}</h3><div class="meta">${where}</div>` +
+  $("popup").innerHTML = `<button class="x" title="close">×</button><h3>${summary}</h3><div class="meta">${where}${h.note ? ` · ${h.note}` : ""}</div>` +
     `<div class="strip">${strip}</div><div class="stripyears"><span>${h.years[0]}</span><span>${h.years[h.years.length - 1]}</span></div>` +
     (ev.length ? `<ul class="ev"><li><span class="yr">${h.years[0]}</span>${first}</li>${ev.join("")}</ul>` : "");
   $("popup").querySelector(".x").onclick = closePopup;
-}
-function pixelPair(e) {
-  const d = rasterLayer.getData(e.pixel);
-  if (!d) return;
-  const ix = v => v === M.classes[0].code ? 0 : G[v], a = ix(d[0]), b = ix(d[1]);
-  if (MODE === "ptype" || MODE === "pyear" || !a || !b) return;
-  $("popup").innerHTML = `<button class="x" title="close">×</button><h3>${a === b ? "Unchanged" : "Changed"}, ${Y0}–${Y1}</h3>` +
-    `<ul class="ev"><li><span class="yr">${Y0}</span>${cls(a).label}</li><li><span class="yr">${Y1}</span><b>${cls(b).label}</b></li></ul>`;
-  $("popup").querySelector(".x").onclick = closePopup;
-  popup.setPosition(e.coordinate);
 }
 function onHover(e) {
   if (e.dragging) return;
   const px = $("hover");
   let t = "";
-  if (M.map === "ee" || !rasterLayer || view.getResolution() > PIXEL_ZOOM_M) {
+  if (M.map === "ee" || !rasterLayer) {
     if (regionMode === "cell" || M.map !== "ee") map.forEachFeatureAtPixel(e.pixel, f => { const i = f.get("i");
       t = `Cell ${M.cells.lat[i]}° N, ${-M.cells.lon[i]}° W · ${(100 * (SHARE ? SHARE[i] : 0)).toFixed(2)}% in checked transitions`;
       return true; }, {layerFilter: l => l === cellLayer});
   } else {
     const d = rasterLayer.getData(e.pixel);
     if (d) {
-      const ix = v => v === M.classes[0].code ? 0 : G[v];
+      const raw = new Map(M.classes.map((c, i) => [c.code, i]));
+      const ix = v => raw.has(v) ? G[raw.get(v)] : 0;
       if (MODE === "ptype" || MODE === "pyear") {
         const c = d[0];
-        t = !c ? "" : c === 1 ? "stable over the full record" :
-          `${TYPE_NAMES[Math.floor((c - 2) / 30) + 2]}, first change ${M.years[0] + 1 + (c - 2) % 30}`;
+        const n = M.years.length - 1;
+        t = !c ? "" : c === 1 ? "Stable over the full record" :
+          `${TYPE_NAMES[Math.floor((c - 2) / n) + 2]}, first change ${M.years[1 + (c - 2) % n]}`;
       } else {
         const a = ix(d[0]), b = ix(d[1]);
         if (a && b) t = a === b ? `${cls(a).label}, unchanged ${Y0}–${Y1}` : `${cls(a).label} (${Y0}) → ${cls(b).label} (${Y1})`;
@@ -528,7 +567,7 @@ function onHover(e) {
 }
 function drawLegend() {
   const lg = $("legend");
-  const pixelsShown = rasterLayer && (M.map === "ee" || view.getResolution() <= PIXEL_ZOOM_M);
+  const pixelsShown = !!rasterLayer;
   if (!pixelsShown) {
     lg.innerHTML = `<b>Checked transitions, share of cell, ${Y0}–${Y1}</b>` +
       `<div style="height:10px;border-radius:2px;background:linear-gradient(to right,${seqBlue.join(",")})"></div>` +
@@ -538,7 +577,7 @@ function drawLegend() {
   if (MODE === "ptype") { lg.innerHTML = `<b>Path type, ${M.years[0]}–${M.years[M.years.length - 1]}</b>` +
     [2, 3, 4].map(t => `<div><span class="sw" style="background:${TYPE_COLORS[t]}"></span>${TYPE_NAMES[t]}</div>`).join(""); return; }
   if (MODE === "pyear") { lg.innerHTML = `<b>First change</b><div style="height:10px;border-radius:2px;background:linear-gradient(to right,${seqBlue.join(",")})"></div>` +
-    `<div>${M.years[0] + 1}<span style="float:right">${M.years[M.years.length - 1]}</span></div>`; return; }
+    `<div>${M.years[1]}<span style="float:right">${M.years[M.years.length - 1]}</span></div>`; return; }
   const title = MODE === "trans" ? `Changed pixels, ${Y0}–${Y1}` : `Class, ${MODE === "start" ? Y0 : Y1}`;
   let h = `<b>${title}</b>` + (MODE === "trans" ? `<div class="lsub">New class</div>` : "") + `<div class="grid2">`;
   VC.forEach((c, i) => { if (i) h += `<div><span class="sw" style="background:${c.color}"></span>${c.label}</div>`; });
@@ -563,16 +602,18 @@ async function update() {
   all.sort((x, y) => y[2] - x[2]);
   topTrans = all.slice(0, 12);
   const rowSum = m.map(r => r.reduce((s, v) => s + v, 0));
-  for (const [a, b] of topTrans) if (!focus.has(a + "," + b)) focus.set(a + "," + b, true);
+  for (const [a, b] of topTrans) if (!focus.has(a + "," + b)) focus.set(a + "," + b, !DETAIL);
   $("trans").innerHTML = "<tr><th></th><th>Transition</th><th class='n'>km²</th><th class='n'>% of origin</th><th></th></tr>" +
     topTrans.map(([a, b, v]) => { const k = a + "," + b, on = focus.get(k);
       return `<tr class="${on ? "" : "off"}"><td><input type="checkbox" data-k="${k}" ${on ? "checked" : ""}></td>` +
-        `<td>${chip(cls(a).color, cls(b).color, on)}${cls(a).label} → ${cls(b).label}</td>` +
+        `<td><button class="tlink" data-k="${k}" title="Open this transition">${chip(cls(a).color, cls(b).color, on)}${cls(a).label} → ${cls(b).label}</button></td>` +
         `<td class="n">${fmt(v)}</td><td class="n">${(100 * v / rowSum[a]).toFixed(1)}</td>` +
         `<td><button class="only" data-k="${k}">only</button></td></tr>`; }).join("");
   $("trans").querySelectorAll("input").forEach(c => c.addEventListener("change", () => { focus.set(c.dataset.k, c.checked); focusChanged(); }));
   $("trans").querySelectorAll(".only").forEach(c => c.addEventListener("click", () => {
     topTrans.forEach(([a, b]) => focus.set(a + "," + b, a + "," + b === c.dataset.k)); focusChanged(); }));
+  $("trans").querySelectorAll(".tlink").forEach(c => c.addEventListener("click", () => openTransition(...c.dataset.k.split(",").map(Number))));
+  if (DETAIL) await drawTransition();
   const per = await cellPeriod(p);
   if (n !== updating) return;
   SHARE = per.map(cell => { let tot = 0, hit = 0;
@@ -585,7 +626,11 @@ async function update() {
   drawNet(m); await drawStages(); drawSankey(m); await drawTime(); await drawPathways(); drawFate();
 }
 function focusChanged() { if (M.map === "ee") setRaster(); update(); }
-function inFocus(a, b) { const k = a + "," + b; return !focus.has(k) || focus.get(k); }
+// With one transition open, only its pixels keep their color; otherwise unchecked rows turn gray.
+function inFocus(a, b) {
+  if (DETAIL) return a === DETAIL[0] && b === DETAIL[1];
+  const k = a + "," + b; return !focus.has(k) || focus.get(k);
+}
 
 // Net change per class, largest net gain at the top and largest net loss at the bottom.
 function drawNet(m) {
@@ -765,6 +810,128 @@ function drawFate() {
     {displayModeBar: false, responsive: true});
 }
 
+
+// ---------------------------------------------------------------- one transition
+// A page for one directional transition (shown classes): its area, its reverse, where it sits by
+// latitude, its size in each step between key years, and how to read it. On the map, only its pixels
+// keep their color. Explanatory text follows the CIRES prototype (transition.js).
+let DETAIL = null;   // [a, b] shown-class indices
+const LINKS = {
+  loss: ["Hansen tree-cover loss", "https://glad.earthengine.app/view/global-forest-change"],
+  tmf: ["JRC Tropical Moist Forest", "https://forobs.jrc.ec.europa.eu/TMF"],
+  crop: ["Global annual cropland extent (GACED30)", "https://essd.copernicus.org/articles/18/7071/2026/"],
+  fire: ["MODIS burned area (MCD64A1)", "https://lpdaac.usgs.gov/products/mcd64a1v061/"],
+  water: ["JRC Global Surface Water", "https://global-surface-water.appspot.com/download"],
+  built: ["GHSL built-up surface", "https://human-settlement.emergency.copernicus.eu/ghs_buS2023.php"],
+  gpp: ["MODIS annual GPP and NPP (MOD17A3HGF)", "https://lpdaac.usgs.gov/products/mod17a3hgfv061/"],
+};
+function processType(name) {
+  const tests = [["crop", /crop|cultivat|pasture/i], ["wood", /forest|woodland|tree|needleleaf|broadleaf|taiga/i],
+    ["built", /built|impervious|urban|developed/i], ["wet", /water|wetland|mangrove|fen|bog|marsh|shallows/i],
+    ["open", /grass|shrub|savanna|herbaceous|tundra|sparse|barren|bare|lichen/i], ["snow", /snow|ice|glacier/i]];
+  const t = tests.find(([, re]) => re.test(name));
+  return t ? t[0] : "other";
+}
+function notes(from, to) {
+  const a = processType(from), b = processType(to);
+  if (a === "wood" && b === "crop") return [
+    "Tree cover replaced by crops fits agricultural expansion. A harvest, a plantation rotation or a mixed forest–crop pixel can give the same end label.",
+    "Clearing removes woody carbon even where later crop GPP is high: biomass loss, slower soil-carbon change, crop uptake and harvest export differ.",
+    "Check that tree loss precedes sustained cropland, and look at fire and land-use records where the forest may be a plantation.", ["loss", "crop", "fire"]];
+  if (a === "wood" && b === "open") return [
+    `${to} after forest can follow wildfire, harvest, drought mortality or conversion; it can also be an early stage of recovery.`,
+    "Disturbance cuts woody carbon and changes uptake and respiration; recovery depends on severity, climate and what follows.",
+    "Match the date of tree loss with burned-area or harvest records, and check later years for pasture or regrowth.", ["loss", "fire", "tmf"]];
+  if (b === "wood" && ["crop", "open"].includes(a)) return [
+    "Regrowth, plantation establishment or tree encroachment can explain a new forest label; a canopy fraction near the class threshold can also switch it.",
+    "Tree growth accumulates biomass over years to decades; GPP, respiration and harvest set how much reaches net CO₂ exchange.",
+    "Use annual imagery and disturbance history to check persistence and to separate natural regrowth from plantations.", ["tmf", "loss", "gpp"]];
+  if (b === "built") return [
+    "New impervious cover fits settlement or infrastructure growth; mixed pixels change class as the built fraction rises.",
+    "Impervious surface removes photosynthesizing area; construction and residual urban vegetation change local stocks and fluxes.",
+    "Check an independent built-up record and compare the built fraction at both dates.", ["built", "gpp"]];
+  if (a === "wet" || b === "wet") return [
+    "Inundation, drainage, changing water levels or a label shift between open water and wet vegetation can each give this pair.",
+    "Wetness changes productivity, decomposition, peat carbon and methane; their net climate effect needs hydrology and, where relevant, peat and CH₄ data.",
+    "Compare water occurrence and seasonality by year, and use wetland or peat maps to find carbon-rich soils.", ["water", "gpp"]];
+  if (a === "snow" || b === "snow") return [
+    "Snow persistence, ice extent or the observation window can change a snow-and-ice label; one year pair cannot show a sustained trend.",
+    "Longer snow-free seasons can raise productivity where vegetation establishes; thaw can raise decomposition on permafrost or organic soil.",
+    "Compare repeated annual maps and snow seasonality; test whether greening follows.", ["gpp"]];
+  if (a === "crop" || b === "crop") return [
+    "Cropland expansion, abandonment, fallow and mixed field edges can all give this pair.",
+    "Cropping changes seasonality, harvest export and soil management; gross uptake and stock change can move in opposite directions.",
+    "Confirm duration with annual cropland maps or agricultural records before reading a carbon change.", ["crop", "gpp"]];
+  return [
+    "Vegetation density, succession, disturbance, management and seasonal conditions can all change the label; check the annual trajectory before reading a durable conversion.",
+    "Productivity follows leaf area and season length; net CO₂ exchange also depends on respiration, disturbance and export.",
+    "Compare with independent land-cover evidence, fire history and multi-year productivity on their own grids.", ["fire", "gpp"]];
+}
+function openTransition(a, b) {
+  DETAIL = [a, b];
+  topTrans.forEach(([x, y]) => focus.set(x + "," + y, x === a && y === b));
+  focus.set(a + "," + b, true);
+  $("charts").hidden = true; $("tdetail").hidden = false;
+  focusChanged(); saveHash();
+}
+function closeTransition() {
+  DETAIL = null;
+  $("tdetail").hidden = true; $("charts").hidden = false;
+  topTrans.forEach(([x, y]) => focus.set(x + "," + y, true));
+  focusChanged(); saveHash();
+}
+async function drawTransition() {
+  const [a, b] = DETAIL, A = cls(a), B = cls(b);
+  const p = period(Y0, Y1), m = await viewMatrix(p), per = await cellPeriod(p);
+  let startA = 0, changed = 0;
+  m[a].forEach((v, j) => { if (j) startA += v; });
+  m.forEach((r, i) => r.forEach((v, j) => { if (i && j && i !== j) changed += v; }));
+  const fwd = m[a][b], rev = m[b][a];
+  $("t-title").innerHTML = `${chip(A.color, B.color, true)}${A.label} → ${B.label}`;
+  $("t-sub").textContent = `${Y0}–${Y1} · ${region ? `${region.size} SiB4 cells` : "all cells"} · ${M.title}`;
+  $("t-metrics").innerHTML = [
+    ["Mapped area", `${fmt(fwd)} km²`], [`Share of ${A.label} in ${Y0}`, `${(100 * fwd / startA).toFixed(2)}%`],
+    ["Share of all change", `${(100 * fwd / changed).toFixed(2)}%`], [`Reverse, ${B.label} → ${A.label}`, `${fmt(rev)} km²`],
+    ["Forward minus reverse", `${fwd - rev >= 0 ? "+" : "−"}${fmt(Math.abs(fwd - rev))} km²`]]
+    .map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+  // Latitude bands from the SiB4 cell centers; each cell's area stays whole within its band.
+  const bands = new Map(), cells = region ? [...region] : per.map((_, i) => i);
+  for (const c of cells) {
+    let f = 0, r = 0;
+    for (const [ra, rb, v] of per[c]) { if (G[ra] === a && G[rb] === b) f += v; else if (G[ra] === b && G[rb] === a) r += v; }
+    if (!f && !r) continue;
+    const band = Math.floor(M.cells.lat[c] / 5) * 5, cur = bands.get(band) || [0, 0];
+    bands.set(band, [cur[0] + f, cur[1] + r]);
+  }
+  const lat = [...bands.keys()].sort((x, y) => x - y);
+  const lab = lat.map(l => `${Math.abs(l)}–${Math.abs(l + 5)}° ${l >= 0 ? "N" : "S"}`);
+  Plotly.newPlot("t-lat", [
+    {type: "bar", orientation: "h", y: lab, x: lat.map(l => bands.get(l)[0]), name: `${A.label} → ${B.label}`, marker: {color: B.color},
+     hovertemplate: "%{y}: %{x:.1f} km²<extra></extra>"},
+    {type: "bar", orientation: "h", y: lab, x: lat.map(l => -bands.get(l)[1]), name: "reverse", marker: {color: rgba(A.color, 0.5)},
+     hovertemplate: "%{y}: %{x:.1f} km² (reverse)<extra></extra>"}],
+    {barmode: "relative", height: 60 + 22 * lat.length, margin: {l: 90, r: 10, t: 6, b: 34}, showlegend: false,
+     xaxis: {title: {text: "km² (reverse to the left)", font: {size: 12, color: "#666"}}, zerolinecolor: "#999", gridcolor: "#e7e7e7"},
+     yaxis: {automargin: true}, font: {family: "system-ui, sans-serif", size: 11}}, {displayModeBar: false, responsive: true});
+  // Each step between consecutive key years inside the period.
+  const years = M.key_years.filter(y => y >= Y0 && y <= Y1), xs = [], f = [], r = [];
+  for (let k = 0; k < years.length - 1; k++) {
+    const mk = await viewMatrix(period(years[k], years[k + 1]));
+    xs.push(`${years[k]}–${years[k + 1]}`); f.push(mk[a][b]); r.push(mk[b][a]);
+  }
+  $("t-timenote").textContent = years.length > 2 ? "Each step between key years in the period." : "Widen the period to see the steps between key years.";
+  Plotly.newPlot("t-time", [
+    {type: "bar", x: xs, y: f, name: `${A.label} → ${B.label}`, marker: {color: B.color}, hovertemplate: "%{x}: %{y:.1f} km²<extra></extra>"},
+    {type: "bar", x: xs, y: r, name: "reverse", marker: {color: rgba(A.color, 0.5)}, hovertemplate: "%{x}: %{y:.1f} km² (reverse)<extra></extra>"}],
+    {barmode: "group", height: 240, margin: {l: 55, r: 10, t: 6, b: 40}, legend: {orientation: "h", y: -0.25, font: {size: 11}},
+     yaxis: {title: {text: "km²", font: {size: 12, color: "#666"}}, gridcolor: "#e7e7e7"}, font: {family: "system-ui, sans-serif", size: 11}},
+    {displayModeBar: false, responsive: true});
+  const [why, carbon, check, links] = notes(A.label, B.label);
+  $("t-why").textContent = why; $("t-carbon").textContent = carbon; $("t-check").textContent = check;
+  $("t-links").innerHTML = links.map(k => `<a href="${LINKS[k][1]}" target="_blank" rel="noopener">${LINKS[k][0]}</a>`).join("") +
+    (/^10\./.test(M.doi) ? `<a href="https://doi.org/${M.doi}" target="_blank" rel="noopener">Classification source</a>` : "");
+}
+
 // ---------------------------------------------------------------- wiring
 $("r0").oninput = $("r1").oninput = onYearInput;
 $("r0").onchange = $("r1").onchange = onYearChange;
@@ -772,7 +939,8 @@ for (const id of ["modes", "pmodes"]) $(id).querySelectorAll("button").forEach(b
   MODE = b.dataset.m; markOn("modes", "m", MODE); markOn("pmodes", "m", MODE); setRaster(); saveHash(); });
 $("groups").querySelectorAll("button").forEach(b => b.onclick = () => {
   GROUP = b.dataset.g; markOn("groups", "g", GROUP);
-  setGrouping(); focus = new Map(); $("pair").innerHTML = ""; closePopup(); setRaster(); update(); saveHash(); });
+  setGrouping(); focus = new Map(); DETAIL = null; $("tdetail").hidden = true; $("charts").hidden = false;
+  $("pair").innerHTML = ""; closePopup(); setRaster(); update(); saveHash(); });
 $("bases").querySelectorAll("button").forEach(b => b.onclick = () => {
   BASE = b.dataset.b; markOn("bases", "b", BASE);
   baseLayers.light.setVisible(BASE === "light"); baseLayers.sat.setVisible(BASE === "sat");
@@ -793,6 +961,7 @@ $("ptoggle").onclick = () => {
   if (!c) window.dispatchEvent(new Event("resize"));
 };
 document.addEventListener("keydown", e => { if (e.key === "Escape") closePopup(); });
+$("tback").onclick = closeTransition;
 (async () => {
   const ds = await getJSON("data/datasets.json");
   $("ds").innerHTML = ds.map(d => `<option value="${d.id}">${d.short}</option>`).join("");
@@ -802,6 +971,8 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closePopup()
   const first = ids.includes(HASH.ds) ? HASH.ds : ids.includes(DEFAULT_DS) ? DEFAULT_DS : ids[0];
   $("ds").value = first;
   await loadDataset(first, true);
+  const t = (HASH.t || "").split(",").map(Number);
+  if (t.length === 2 && t.every(i => i > 0 && i < VC.length) && t[0] !== t[1]) openTransition(t[0], t[1]);
 })();
 </script>
 </body>
