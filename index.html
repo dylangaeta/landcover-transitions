@@ -451,12 +451,13 @@ function setupBasemaps() {
   return [baseLayers.light, baseLayers.sat];
 }
 function setupMap(fromHash) {
-  // Earth Engine tiles are web Mercator, so the view is too; COG datasets keep their own projection.
-  if (M.map === "ee") {
+  // Earth Engine tiles are web Mercator, and so is a dataset with no map files yet ("none");
+  // COG datasets keep their own projection.
+  if (M.map === "ee" || M.map === "none") {
     PROJ = "EPSG:3857";
     // Open on the mainland: Mercator stretches the far north and the Aleutians reach the dateline.
     const [w, s, e, n] = M.extent_lonlat;
-    M.extent = ol.proj.transformExtent([Math.max(w, -170), s, e, Math.min(n, 72)], "EPSG:4326", PROJ);
+    M.extent = ol.proj.transformExtent([Math.max(w, -170), Math.max(s, -60), e, Math.min(n, 72)], "EPSG:4326", PROJ);
   } else {
     PROJ = "DS";
     proj4.defs("DS", M.proj4);
@@ -466,7 +467,7 @@ function setupMap(fromHash) {
   }
   // Keep the view on the dataset: no zooming out or panning past its domain (plus a small margin).
   let dom;
-  if (M.map === "ee") { const [w, s, e, n] = M.extent_lonlat;
+  if (M.map === "ee" || M.map === "none") { const [w, s, e, n] = M.extent_lonlat;
     dom = ol.proj.transformExtent([Math.max(w - 3, -180), Math.max(s - 3, -85), Math.min(e + 3, 180), Math.min(n + 1, 85)], "EPSG:4326", PROJ); }
   else { const e = M.extent, m = 0.05 * Math.max(e[2] - e[0], e[3] - e[1]); dom = [e[0] - m, e[1] - m, e[2] + m, e[3] + m]; }
   view = new ol.View({projection: PROJ, maxZoom: 19, extent: dom, showFullExtent: true});
@@ -694,7 +695,7 @@ async function update() {
   const n = ++updating;
   const p = period(Y0, Y1), m = await viewMatrix(p), K = VC.length;
   if (n !== updating) return;
-  let total = 0; m.forEach(r => r.forEach(v => total += v));
+  let total = 0; m.forEach((r, i) => r.forEach((v, j) => { if (i && j) total += v; }));   // classified area: both ends have a class
   const n1 = region ? new Set([...region].map(i => PARENT[i])).size : 0;
   $("regionnote").innerHTML = `${region ? (GRID === "one" ? `${n1} selected 1° cell${n1 > 1 ? "s" : ""}` : `${region.size} selected SiB4 cell${region.size > 1 ? "s" : ""}`)
     : "Whole map"}, ${Y0}–${Y1} <span class="sm">· ${fmt(total)} km²</span>`;
