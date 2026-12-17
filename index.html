@@ -438,8 +438,8 @@ function setRaster() {
 }
 function zoomNote() {
   const z = $("zoomnote");
-  if (M.map === "ee" || M.layers30) z.textContent = "Zoomed out: sampled 30 m pixels, never a majority class. Click a pixel for its history.";
-  else z.textContent = "No 30 m pixels on the map for this dataset yet; cells are colored as the legend says.";
+  if (M.map === "ee" || M.layers30) z.textContent = `Zoomed out: sampled ${M.pixel_m} m pixels, never a majority class. Click a pixel for its history.`;
+  else z.textContent = `No ${M.pixel_m} m pixels on the map for this dataset yet; cells are colored as the legend says.`;
 }
 function setupBasemaps() {
   baseLayers = {
@@ -451,9 +451,15 @@ function setupBasemaps() {
   return [baseLayers.light, baseLayers.sat];
 }
 function setupMap(fromHash) {
-  // Earth Engine tiles are web Mercator, and so is a dataset with no map files yet ("none");
-  // COG datasets keep their own projection.
-  if (M.map === "ee" || M.map === "none") {
+  // Earth Engine tiles are web Mercator, and so is a dataset with no map files yet ("none") or a
+  // global COG dataset (view "mercator", reprojected on the fly); other COG datasets keep their own projection.
+  const merc = M.map === "ee" || M.map === "none" || M.view === "mercator";
+  if (merc && M.proj4) {
+    proj4.defs("DS", M.proj4);
+    ol.proj.proj4.register(proj4);
+    ol.proj.get("DS").setExtent(M.extent);
+  }
+  if (merc) {
     PROJ = "EPSG:3857";
     // Open on the mainland: Mercator stretches the far north and the Aleutians reach the dateline.
     const [w, s, e, n] = M.extent_lonlat;
@@ -467,7 +473,7 @@ function setupMap(fromHash) {
   }
   // Keep the view on the dataset: no zooming out or panning past its domain (plus a small margin).
   let dom;
-  if (M.map === "ee" || M.map === "none") { const [w, s, e, n] = M.extent_lonlat;
+  if (merc) { const [w, s, e, n] = M.extent_lonlat;
     dom = ol.proj.transformExtent([Math.max(w - 3, -180), Math.max(s - 3, -85), Math.min(e + 3, 180), Math.min(n + 1, 85)], "EPSG:4326", PROJ); }
   else { const e = M.extent, m = 0.05 * Math.max(e[2] - e[0], e[3] - e[1]); dom = [e[0] - m, e[1] - m, e[2] + m, e[3] + m]; }
   view = new ol.View({projection: PROJ, maxZoom: 19, extent: dom, showFullExtent: true});
@@ -592,7 +598,8 @@ async function cogHistory(coord) {
     if (!TIFFS[url]) TIFFS[url] = GeoTIFF.fromUrl(url).then(t => t.getImage());
     const img = await TIFFS[url];
     const [ox, oy] = img.getOrigin(), [rx, ry] = img.getResolution();
-    const col = Math.floor((coord[0] - ox) / rx), row = Math.floor((coord[1] - oy) / ry);
+    const c = PROJ === "DS" ? coord : ol.proj.transform(coord, PROJ, "DS");
+    const col = Math.floor((c[0] - ox) / rx), row = Math.floor((c[1] - oy) / ry);
     if (col < 0 || row < 0 || col >= img.getWidth() || row >= img.getHeight()) { codes.push(null); continue; }
     codes.push((await img.readRasters({window: [col, row, col + 1, row + 1]}))[0][0]);
   }
@@ -601,7 +608,7 @@ async function cogHistory(coord) {
 async function pixelHistory(coord) {
   const [lon, lat] = ol.proj.toLonLat(coord, PROJ);
   const where = `${Math.abs(lat).toFixed(4)}° ${lat >= 0 ? "N" : "S"}, ${Math.abs(lon).toFixed(4)}° ${lon >= 0 ? "E" : "W"}`;
-  $("popup").innerHTML = `<button class="x" title="close">×</button><h3>30 m pixel</h3><div class="meta">${where} · loading…</div>`;
+  $("popup").innerHTML = `<button class="x" title="close">×</button><h3>${M.pixel_m} m pixel</h3><div class="meta">${where} · loading…</div>`;
   $("popup").querySelector(".x").onclick = closePopup;
   popup.setPosition(coord);
   const n = ++historyRequest;
