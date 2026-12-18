@@ -157,7 +157,7 @@
     </div>
     <div class="row"><span class="lab">Chart area</span>
       <div class="seg" id="regions"><button data-r="whole" class="on">Whole map</button><button data-r="box">Drag a box</button><button data-r="cell">Click cells</button></div>
-      <div class="hint">Shift-drag on the map selects an area in any mode. Areas snap to whole grid cells.</div>
+      <div class="hint" id="regionhint">Shift-drag on the map selects an area in any mode. Areas snap to whole grid cells.</div>
     </div>
     <div id="legend"></div>
     <div id="status"><div class="src" id="source"></div></div>
@@ -175,9 +175,11 @@
     <h2 id="t-title"></h2>
     <p class="note" id="t-sub"></p>
     <dl id="t-metrics"></dl>
+    <div id="t-latsec">
     <h2>By latitude</h2>
     <p class="note">Mapped area in 5° bands, this transition and its reverse.</p>
     <div id="t-lat"></div>
+    </div>
     <h2>Through time</h2>
     <p class="note" id="t-timenote"></p>
     <div id="t-time"></div>
@@ -312,6 +314,12 @@ async function loadDataset(id, fromHash) {
   $("staytog").title = pixels ? "" : "No pixels on the map for this dataset yet.";
   $("pathsec").style.display = FLOWS || M.window_flows ? "" : "none";
   $("fatesec").style.display = M.fate ? "" : "none";
+  // Datasets with whole-map totals only (GLC_FCS30D: per-cell files would be ~50 MB a period) have no area charts.
+  const cellsData = M.cell_files !== false;
+  $("regions").querySelectorAll("button:not([data-r=whole])").forEach(b => b.style.display = cellsData ? "" : "none");
+  $("regionhint").textContent = cellsData ? "Shift-drag on the map selects an area in any mode. Areas snap to whole grid cells."
+    : "Whole map only for this dataset: its per-cell data at 30 m is too large to load in a browser.";
+  $("t-latsec").style.display = cellsData ? "" : "none";
   $("pair").innerHTML = "";
   setupMap(fromHash);
   region = null; setRegionMode("whole");
@@ -540,7 +548,7 @@ function setupMap(fromHash) {
   // current grid (0.5° cells when the grid is off) whose centers fall in the box.
   if (dragBox) map.removeInteraction(dragBox);
   dragBox = new ol.interaction.DragBox({condition: e => ol.events.condition.mouseActionButton(e) &&
-    (regionMode === "box" || ol.events.condition.shiftKeyOnly(e))});
+    M.cell_files !== false && (regionMode === "box" || ol.events.condition.shiftKeyOnly(e))});
   dragBox.on("boxend", () => {
     const g = dragBox.getGeometry(), inBox = f => g.intersectsCoordinate(ol.extent.getCenter(f.getGeometry().getExtent()));
     region = GRID === "one"
@@ -728,14 +736,14 @@ async function update() {
     focus = new Map(topTrans.map(([a, b]) => [a + "," + b, a + "," + b === c.dataset.k])); focusRest = false; focusChanged(); }));
   $("trans").querySelectorAll(".tlink").forEach(c => c.addEventListener("click", () => openTransition(...c.dataset.k.split(",").map(Number))));
   if (DETAIL) await drawTransition();
-  const per = await cellPeriod(p);
+  const per = M.cell_files === false ? [] : await cellPeriod(p);
   if (n !== updating) return;
   CS = per.map(cell => { const st = {tot: 0, hit: 0, s: new Float64Array(K), e: new Float64Array(K), t: new Float64Array(K)};
     for (const [ra, rb, v] of cell) { const a = G[ra], b = G[rb];
       if (a && b) { st.tot += v; st.s[a] += v; st.e[b] += v;
         if (a !== b && inFocus(a, b)) { st.hit += v; st.t[b] += v; } } }
     return st; });
-  CS1 = ONE.map(o => { const st = {tot: 0, hit: 0, s: new Float64Array(K), e: new Float64Array(K), t: new Float64Array(K)};
+  CS1 = !per.length ? [] : ONE.map(o => { const st = {tot: 0, hit: 0, s: new Float64Array(K), e: new Float64Array(K), t: new Float64Array(K)};
     for (const i of o.members) { const c = CS[i]; st.tot += c.tot; st.hit += c.hit;
       for (let k = 0; k < K; k++) { st.s[k] += c.s[k]; st.e[k] += c.e[k]; st.t[k] += c.t[k]; } }
     return st; });
@@ -1030,7 +1038,7 @@ function closeTransition() {
 }
 async function drawTransition() {
   const [a, b] = DETAIL, A = cls(a), B = cls(b);
-  const p = period(Y0, Y1), m = await viewMatrix(p), per = await cellPeriod(p);
+  const p = period(Y0, Y1), m = await viewMatrix(p), per = M.cell_files === false ? [] : await cellPeriod(p);
   let startA = 0, changed = 0;
   m[a].forEach((v, j) => { if (j) startA += v; });
   m.forEach((r, i) => r.forEach((v, j) => { if (i && j && i !== j) changed += v; }));
