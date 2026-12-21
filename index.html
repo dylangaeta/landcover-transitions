@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Land cover transitions explorer</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@10.2.1/ol.css">
-<script src="https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/geotiff@3.0.5/dist-browser/geotiff.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/ol@10.2.1/dist/ol.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/proj4@2.12.1/dist/proj4.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js"></script>
@@ -441,7 +441,7 @@ function setRaster() {
   const L = M.layers30;
   if (L) {
     const sources = MODE === "ptype" || MODE === "pyear" ? [{url: L.pathtype}] : [{url: L.class[Y0]}, {url: L.class[Y1]}];
-    const src = new ol.source.GeoTIFF({sources, normalize: false, interpolate: false, projection: "DS"});
+    const src = new ol.source.GeoTIFF({sources, normalize: false, interpolate: false, projection: dsProj()});
     trackTiles(src);
     rasterLayer = new ol.layer.WebGLTile({opacity: OPACITY, source: src});
     map.getLayers().insertAt(2, rasterLayer);
@@ -463,14 +463,17 @@ function setupBasemaps() {
   baseLayers.light.setVisible(BASE === "light"); baseLayers.sat.setVisible(BASE === "sat");
   return [baseLayers.light, baseLayers.sat];
 }
+// One projection code per dataset: OpenLayers keeps the first transform registered under a code, so a shared
+// code would place every later dataset with the first one's projection.
+const dsProj = () => "DS_" + M.id;
 function setupMap(fromHash) {
   // Earth Engine tiles are web Mercator, and so is a dataset with no map files yet ("none") or a
   // global COG dataset (view "mercator", reprojected on the fly); other COG datasets keep their own projection.
   const merc = M.map === "ee" || M.map === "none" || M.view === "mercator";
   if (merc && M.proj4) {
-    proj4.defs("DS", M.proj4);
+    proj4.defs(dsProj(), M.proj4);
     ol.proj.proj4.register(proj4);
-    ol.proj.get("DS").setExtent(M.extent);
+    ol.proj.get(dsProj()).setExtent(M.extent);
   }
   if (merc) {
     PROJ = "EPSG:3857";
@@ -478,11 +481,11 @@ function setupMap(fromHash) {
     const [w, s, e, n] = M.extent_lonlat;
     M.extent = ol.proj.transformExtent([Math.max(w, -170), Math.max(s, -60), e, Math.min(n, 72)], "EPSG:4326", PROJ);
   } else {
-    PROJ = "DS";
-    proj4.defs("DS", M.proj4);
+    PROJ = dsProj();
+    proj4.defs(PROJ, M.proj4);
     ol.proj.proj4.register(proj4);
     const e = M.extent, pad = 0.6 * Math.max(e[2] - e[0], e[3] - e[1]);
-    ol.proj.get("DS").setExtent([e[0] - pad, e[1] - pad, e[2] + pad, e[3] + pad]);
+    ol.proj.get(PROJ).setExtent([e[0] - pad, e[1] - pad, e[2] + pad, e[3] + pad]);
   }
   // Keep the view on the dataset: no zooming out or panning past its domain (plus a small margin).
   let dom;
@@ -605,17 +608,17 @@ function onClick(e) {
 let historyRequest = 0;
 const TIFFS = {};
 async function cogHistory(coord) {
-  const years = M.key_years, codes = [];
-  for (const y of years) {
+  const years = M.key_years;
+  const codes = await Promise.all(years.map(async y => {
     const url = M.layers30.class[y];
     if (!TIFFS[url]) TIFFS[url] = GeoTIFF.fromUrl(url).then(t => t.getImage());
     const img = await TIFFS[url];
     const [ox, oy] = img.getOrigin(), [rx, ry] = img.getResolution();
-    const c = PROJ === "DS" ? coord : ol.proj.transform(coord, PROJ, "DS");
+    const c = PROJ === dsProj() ? coord : ol.proj.transform(coord, PROJ, dsProj());
     const col = Math.floor((c[0] - ox) / rx), row = Math.floor((c[1] - oy) / ry);
-    if (col < 0 || row < 0 || col >= img.getWidth() || row >= img.getHeight()) { codes.push(null); continue; }
-    codes.push((await img.readRasters({window: [col, row, col + 1, row + 1]}))[0][0]);
-  }
+    if (col < 0 || row < 0 || col >= img.getWidth() || row >= img.getHeight()) return null;
+    return (await img.readRasters({window: [col, row, col + 1, row + 1]}))[0][0];
+  }));
   return {years, codes, note: "key years"};
 }
 async function pixelHistory(coord) {
