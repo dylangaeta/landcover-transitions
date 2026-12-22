@@ -126,7 +126,7 @@
 <body>
 <div id="side">
     <h1>Land cover transitions</h1>
-    <div class="sub">30 m pixels on the SiB4 0.5° grid</div>
+    <div class="sub" id="sub"></div>
     <div class="row"><span class="lab">Dataset</span><select id="ds"></select></div>
     <div class="row" id="yrs"><span class="lab">Period</span>
       <span class="val" id="y0lab"></span> <span style="color:var(--ink3)">to</span> <span class="val" id="y1lab"></span>
@@ -296,6 +296,8 @@ async function loadDataset(id, fromHash) {
   FLOWS = M.flows_file ? await getJSON(M.flows_file) : null;
   const doi = /^10\./.test(M.doi) ? ` doi:${M.doi}` : "";
   $("source").textContent = `${M.title}.${doi}`;
+  // The product's nominal pixel size: MODIS "500 m" pixels are 463 m, ESA CCI "300 m" pixels 309 m at the equator.
+  $("sub").textContent = `${Number(M.pixel_m.toPrecision(1))} m pixels on the SiB4 0.5° grid`;
   const ky = M.key_years;
   Y0 = ky[0]; Y1 = ky[ky.length - 1];
   if (fromHash && ky.includes(+HASH.y0) && ky.includes(+HASH.y1) && +HASH.y0 < +HASH.y1) { Y0 = +HASH.y0; Y1 = +HASH.y1; }
